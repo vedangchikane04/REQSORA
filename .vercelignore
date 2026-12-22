@@ -1,0 +1,8 @@
+backend/tests
+backend/.pytest_cache
+backend/.venv
+backend/storage
+docs
+n8n workflows
+n8n workflows - REPAIRED
+*.md
