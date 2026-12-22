@@ -44,3 +44,9 @@ class AuthResponse(BaseModel):
 class CurrentUserResponse(BaseModel):
     user: UserResponse
     organizations: list[OrganizationMembershipSummary]
+
+
+class UserProfileUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    current_password: str | None = Field(default=None, min_length=1, max_length=128)
+    new_password: str | None = Field(default=None, min_length=8, max_length=128)

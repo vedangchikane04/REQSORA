@@ -1,1 +1,1 @@
-"""DeliveryGuard Backend Application Package."""
+"""REQSORA Backend Application Package."""

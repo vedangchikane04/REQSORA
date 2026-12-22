@@ -1,0 +1,949 @@
+{
+  "name": "WF-05 Risk Detection and Escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reqsora-wf05-risk-detection-escalation",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "db49957d-fd23-432a-944d-31e3cfaa5227",
+      "name": "Webhook: REQSORA Risk Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        192
+      ],
+      "webhookId": "f4e5d7e5-8e4f-480c-997b-8d3c5b0466af",
+      "notes": "Inbound endpoint called by the REQSORA Event Dispatcher. Header auth uses a credential separate from the n8n-to-REQSORA backend credential. Risk level comes only from data.risk_level or from project risk_policy. If neither exists the event is stored as unclassified and no escalation happens; risk values are never invented."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "event",
+              "value": "={{ $json.body }}",
+              "type": "object"
+            },
+            {
+              "id": "a1",
+              "name": "workflow_name",
+              "value": "={{ \"WF-05 Risk Detection and Escalation\" }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "allowed_event_types",
+              "value": "risk.reported,risk.updated,requirement.blocked,deadline.missed,approval.rejected,dependency.unresolved,ci.failed,github.check.failed",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "api_base_url",
+              "value": "https://REPLACE_WITH_REQSORA_API_BASE_URL",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "started_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7bde3832-2662-4401-b1a0-c4c5256df214",
+      "name": "Prepare Event and Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        192
+      ],
+      "notes": "SETUP REQUIRED: replace api_base_url with the real HTTPS REQSORA backend base URL (no trailing slash). The event envelope is the standard REQSORA envelope (event_id, event_type, event_version, occurred_at, tenant_id, project_id, actor_id, source, entity, data, correlation_id)."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "taRcsnkVZKnuxUrY",
+          "cachedResultName": "SUB - Validate and Reserve Event"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "event": "={{ $json.event }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "allowed_event_types": "={{ $json.allowed_event_types }}",
+            "api_base_url": "={{ $json.api_base_url }}"
+          },
+          "schema": [
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowed_event_types",
+              "displayName": "allowed_event_types",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "f2a3b321-5cc6-43cf-8087-e6be9c448266",
+      "name": "Validate and Reserve Event",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        192
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "Reusable sub-workflow: envelope validation and atomic reservation via POST /api/internal/n8n/events/reserve."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reservation_status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "new"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "898bf105-038e-4323-94b4-489f55810cb2",
+      "name": "Is New Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'accepted', event_id: $json.event.event_id, execution_id: $json.execution_id } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "9fc2b6d5-33ca-46ed-9fc8-56789390b534",
+      "name": "Acknowledge 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        96
+      ],
+      "notes": "Early acknowledgement after successful atomic reservation; slow downstream work happens afterwards."
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Prepare Event and Config').item.json.api_base_url }}/api/internal/n8n/projects/{{ $('Validate and Reserve Event').item.json.event.project_id }}/settings",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "organization_id",
+              "value": "={{ $('Validate and Reserve Event').item.json.event.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "6266faca-b6ca-491f-b324-95bfd719d573",
+      "name": "Load Project Automation Settings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "GET /api/internal/n8n/projects/{project_id}/settings. ASSUMED response: { automation_enabled, timezone, notification_policies:{high|medium|low:{channels[],recipient_ids[]}}, escalation:{channels[],recipient_ids[]}, stakeholder_recipient_ids[] } plus workflow-specific keys: risk_policy:{event_levels:{event_type:level}, escalate_levels[], repeated_rejection_threshold, repeated_rejection_level, critical_check_names[]}. REQSORA must authorize tenant_id against the project."
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $('Validate and Reserve Event').first().json;\nconst cfg = $('Prepare Event and Config').first().json;\nconst ev = res.event;\nconst d = ev.data || {};\nconst ctx = ((($input.all()[0]) || {}).json) || {};\nconst base = { api_base_url: cfg.api_base_url, tenant_id: ev.tenant_id, project_id: ev.project_id, event_id: ev.event_id, correlation_id: ev.correlation_id || null, execution_id: res.execution_id, attempt_count: res.attempt_count, workflow_name: cfg.workflow_name, started_at: cfg.started_at };\nif (ctx.error || typeof ctx.automation_enabled !== 'boolean') {\n  return [{ json: Object.assign({}, base, { notify: false, outcome: 'failed', reason: 'settings_unavailable', record: null, classification: null }) }];\n}\nif (ctx.automation_enabled !== true) {\n  return [{ json: Object.assign({}, base, { notify: false, outcome: 'skipped', reason: 'automation_disabled', record: null, classification: null }) }];\n}\nconst arr = (v) => Array.isArray(v) ? v : [];\nconst uniq = (a) => Array.from(new Set(a));\nconst policy = (p) => { const x = (ctx.notification_policies || {})[p] || {}; return { channels: arr(x.channels).slice(), recipients: arr(x.recipient_ids).slice() }; };\nconst escalation = () => ({ channels: arr((ctx.escalation || {}).channels), recipients: arr((ctx.escalation || {}).recipient_ids) });\nconst stakeholders = () => arr(ctx.stakeholder_recipient_ids).slice();\nconst kind = ev.event_type.split('.').slice(1).join('.');\nconst entityId = ev.entity && ev.entity.id ? ev.entity.id : null;\nconst L = (function () {\nconst t = ev.event_type;\nconst rp = ctx.risk_policy || {};\nconst levels = ['low', 'medium', 'high', 'critical'];\nlet level = levels.includes(String(d.risk_level || '').toLowerCase()) ? String(d.risk_level).toLowerCase() : null;\nlet source = level ? 'event_supplied' : null;\nif (!level && rp.event_levels && levels.includes(rp.event_levels[t])) { level = rp.event_levels[t]; source = 'policy_event_type'; }\nif (!level && t === 'approval.rejected' && rp.repeated_rejection_threshold !== undefined && Number(d.rejection_count) >= Number(rp.repeated_rejection_threshold) && levels.includes(rp.repeated_rejection_level)) { level = rp.repeated_rejection_level; source = 'policy_repeated_rejections'; }\nif (!level && (t === 'ci.failed' || t === 'github.check.failed') && arr(rp.critical_check_names).includes(d.check_name)) { level = 'critical'; source = 'policy_critical_check'; }\nconst signals = {};\nfor (const k of ['blocked_reason_code', 'days_overdue', 'rejection_count', 'unresolved_dependency_ids', 'check_name', 'repository']) { if (d[k] !== undefined) signals[k] = d[k]; }\nconst record = { entity_type: ev.entity ? ev.entity.type : null, entity_id: entityId, event_type: t, risk_level: level, level_source: source, signals: signals, assessed_at: ev.occurred_at, status: level ? 'classified' : 'unclassified', escalated: false };\nif (!level) return { notify: false, reason: 'risk_level_unknown', record: record, classification: { risk_level: null } };\nconst escLevels = arr(rp.escalate_levels).length ? rp.escalate_levels : ['high', 'critical'];\nconst escalate = escLevels.includes(level);\nconst p = policy(level);\nconst esc = escalation();\nrecord.escalated = escalate;\nconst day = String(ev.occurred_at).slice(0, 10);\nreturn {\n  notify: true, type: 'risk.' + level, subject: 'REQSORA: ' + level + ' risk' + (escalate ? ' (escalated)' : ''),\n  message: 'Risk level ' + level + ' for ' + (record.entity_type || 'entity') + ' ' + (entityId || '') + ' from ' + t + ' (' + source + ').',\n  channels: escalate ? p.channels.concat(esc.channels) : p.channels,\n  recipients: escalate ? p.recipients.concat(esc.recipients) : p.recipients,\n  record: record, classification: { risk_level: level, level_source: source, escalated: escalate },\n  dedupe: [ev.tenant_id, ev.project_id, entityId, level, t, day].join(':'),\n};\n})();\nconst channels = uniq(arr(L.channels));\nconst recipients = uniq(arr(L.recipients));\nconst notify = L.notify === true && channels.length > 0 && recipients.length > 0;\nreturn [{ json: Object.assign({}, base, {\n  notify,\n  outcome: notify ? 'notify' : (L.failed ? 'failed' : 'skipped'),\n  reason: notify ? '' : (L.reason || (L.notify === true ? 'no_channels_or_recipients_configured' : 'no_notification_required')),\n  classification: L.classification || null,\n  record: L.record || null,\n  notification_type: L.type || ev.event_type,\n  subject: L.subject || '',\n  message: L.message || '',\n  requested_channels: channels,\n  recipient_ids: recipients,\n  dedupe_key: L.dedupe || (ev.event_id + ':' + ev.event_type),\n}) }];"
+      },
+      "id": "62908a24-b8d0-4b5f-b632-b8f8ed3f4950",
+      "name": "Classify and Evaluate Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        96
+      ],
+      "notes": "Level precedence: event-supplied risk_level, then risk_policy.event_levels[event_type], then repeated-rejection rule, then critical CI check names. Unknown stays unclassified. Escalation (project escalation settings) when level is in risk_policy.escalate_levels (default high, critical). Dedupe key is per tenant/project/entity/level/event type/day."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.notify }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "26666394-68e0-4f02-80f2-0873949ce77e",
+      "name": "Should Notify",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1568,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Xoha9QGwXOLEhAcG",
+          "cachedResultName": "WF-09 Notification Router"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "api_base_url": "={{ $json.api_base_url }}",
+            "tenant_id": "={{ $json.tenant_id }}",
+            "project_id": "={{ $json.project_id }}",
+            "event_id": "={{ $json.event_id }}",
+            "notification_type": "={{ $json.notification_type }}",
+            "subject": "={{ $json.subject }}",
+            "message": "={{ $json.message }}",
+            "requested_channels": "={{ $json.requested_channels }}",
+            "recipient_ids": "={{ $json.recipient_ids }}",
+            "dedupe_key": "={{ $json.dedupe_key }}"
+          },
+          "schema": [
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tenant_id",
+              "displayName": "tenant_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "project_id",
+              "displayName": "project_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "notification_type",
+              "displayName": "notification_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "requested_channels",
+              "displayName": "requested_channels",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            },
+            {
+              "id": "recipient_ids",
+              "displayName": "recipient_ids",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            },
+            {
+              "id": "dedupe_key",
+              "displayName": "dedupe_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "86e3f0fe-1a02-4bb2-a287-ebf80adc54d9",
+      "name": "Notification Router",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1792,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "WF-09 sub-workflow. Recipients are authorized by the REQSORA backend inside the router."
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $('Classify and Evaluate Event').first().json;\nconst r = ((($input.all()[0]) || {}).json) || {};\nconst results = Array.isArray(r.results) ? r.results : [];\nlet status;\nlet err = null;\nif (r.error || results.length === 0) { status = 'failed'; err = { code: 'router_failed', message: 'Notification router returned no results' }; }\nelse {\n  const sent = results.filter(x => x.status === 'sent').length;\n  const failed = results.filter(x => x.status === 'failed').length;\n  if (sent === results.length) status = 'completed';\n  else if (sent > 0) status = 'partially_completed';\n  else if (failed > 0) status = 'failed';\n  else status = 'skipped';\n  if (failed > 0) err = { code: 'channel_failure', message: failed + ' channel(s) failed' };\n}\nreturn [{ json: { api_base_url: c.api_base_url, event_id: c.event_id, execution_id: c.execution_id, workflow_name: c.workflow_name, tenant_id: c.tenant_id, project_id: c.project_id, status, started_at: c.started_at, attempt_count: c.attempt_count, notification_results: results, error_details: err, details: { correlation_id: c.correlation_id, classification: c.classification } } }];"
+      },
+      "id": "1f7d8304-43cf-4648-8b30-e85789f23359",
+      "name": "Aggregate Execution Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        0
+      ],
+      "notes": "all sent -> completed; some sent -> partially_completed; none sent with failure -> failed; otherwise skipped."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "AQvRM1G1gSjuS1C7",
+          "cachedResultName": "SUB - Record Result Callback"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "api_base_url": "={{ $json.api_base_url }}",
+            "event_id": "={{ $json.event_id }}",
+            "execution_id": "={{ $json.execution_id }}",
+            "n8n_execution_id": "={{ $execution.id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "tenant_id": "={{ $json.tenant_id }}",
+            "project_id": "={{ $json.project_id }}",
+            "status": "={{ $json.status }}",
+            "started_at": "={{ $json.started_at }}",
+            "attempt_count": "={{ $json.attempt_count }}",
+            "notification_results": "={{ $json.notification_results }}",
+            "error_details": "={{ $json.error_details }}",
+            "details": "={{ $json.details }}"
+          },
+          "schema": [
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "n8n_execution_id",
+              "displayName": "n8n_execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tenant_id",
+              "displayName": "tenant_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "project_id",
+              "displayName": "project_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "attempt_count",
+              "displayName": "attempt_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "notification_results",
+              "displayName": "notification_results",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            },
+            {
+              "id": "error_details",
+              "displayName": "error_details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "7a05ee75-b797-4f2f-b134-d7ca393ed456",
+      "name": "Record Result Callback",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2240,
+        96
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "POST /api/webhooks/n8n/callback via reusable sub-workflow."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$('Classify and Evaluate Event').first().json.record }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3c9d71e8-3155-4bcd-ac2d-230eee231934",
+      "name": "Has Record to Store",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2464,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Classify and Evaluate Event').first().json.api_base_url }}/api/internal/n8n/projects/{{ $('Classify and Evaluate Event').first().json.project_id }}/risks/assessments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $('Classify and Evaluate Event').first().json.tenant_id, idempotency_key: $('Classify and Evaluate Event').first().json.event_id + ':record', source_workflow: $('Classify and Evaluate Event').first().json.workflow_name, correlation_id: $('Classify and Evaluate Event').first().json.correlation_id || null }, $('Classify and Evaluate Event').first().json.record) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "51a47b44-044e-4def-bd60-0c0d20652e80",
+      "name": "Store Risk Assessment and Escalation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2688,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "Requires POST /api/internal/n8n/projects/{project_id}/risks/assessments (risk assessment and escalation history). Idempotent via Idempotency-Key. Failure here is not retried by this workflow beyond HTTP retries; REQSORA should treat the callback and this record as separate facts."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Classify and Evaluate Event').first().json.record.escalated === true }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0d81ef4f-5f9f-459e-9603-aaf599fd6570",
+      "name": "Should Escalate",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2912,
+        96
+      ],
+      "notes": "Escalates only when Classify and Evaluate Event flagged record.escalated (threshold from project settings; settings response fields are UNVERIFIED in the contract)."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Classify and Evaluate Event').first().json.api_base_url }}/api/internal/n8n/projects/{{ $('Classify and Evaluate Event').first().json.project_id }}/risks/escalations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $('Classify and Evaluate Event').first().json.tenant_id, idempotency_key: $('Classify and Evaluate Event').first().json.event_id + ':escalation', source_workflow: $('Classify and Evaluate Event').first().json.workflow_name }, $('Classify and Evaluate Event').first().json.record) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "500cb24f-941a-412b-bbdb-d805603775c5",
+      "name": "Record Risk Escalation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3136,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "Contract 3.8: POST /api/internal/n8n/projects/{project_id}/risks/escalations (idempotent). UNVERIFIED: the contract documents only idempotency, not request fields; risk record fields are forwarded as built by Classify and Evaluate Event."
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nconst status = c.outcome === 'failed' ? 'failed' : 'skipped';\nreturn [{ json: { api_base_url: c.api_base_url, event_id: c.event_id, execution_id: c.execution_id, workflow_name: c.workflow_name, tenant_id: c.tenant_id, project_id: c.project_id, status, started_at: c.started_at, attempt_count: c.attempt_count, notification_results: [], error_details: status === 'failed' ? { code: c.reason, message: 'Project settings could not be loaded' } : null, details: { correlation_id: c.correlation_id, reason: c.reason, classification: c.classification || null } } }];"
+      },
+      "id": "97fd85f7-aab2-411c-9618-efebd72b1224",
+      "name": "Build Skipped or Failed Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        192
+      ],
+      "notes": "No notification needed or possible is recorded as skipped; unavailable settings are recorded as failed so WF-11 can retry."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: $json.reservation_status || 'unavailable', reason: $json.reason || 'reservation_unavailable', errors: $json.errors || [] } }}",
+        "options": {
+          "responseCode": "={{ $json.valid === false ? 400 : ($json.reservation_status === 'rejected' ? 403 : (['already_processing','already_processed'].includes($json.reservation_status) ? 200 : 503)) }}"
+        }
+      },
+      "id": "d12bcdd9-57f9-45c6-9007-e0894930f424",
+      "name": "Respond Not Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        288
+      ],
+      "notes": "invalid -> 400, rejected -> 403, reservation unavailable -> 503 (dispatcher should retry), duplicate (already_processing/already_processed) -> 200 with no work performed. Only field names of validation errors are returned."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook: REQSORA Risk Event": {
+      "main": [
+        [
+          {
+            "node": "Prepare Event and Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Event and Config": {
+      "main": [
+        [
+          {
+            "node": "Validate and Reserve Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Reserve Event": {
+      "main": [
+        [
+          {
+            "node": "Is New Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Event": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge 202",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Not Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge 202": {
+      "main": [
+        [
+          {
+            "node": "Load Project Automation Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Project Automation Settings": {
+      "main": [
+        [
+          {
+            "node": "Classify and Evaluate Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify and Evaluate Event": {
+      "main": [
+        [
+          {
+            "node": "Should Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Notify": {
+      "main": [
+        [
+          {
+            "node": "Notification Router",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Skipped or Failed Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notification Router": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Execution Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Execution Result": {
+      "main": [
+        [
+          {
+            "node": "Record Result Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Result Callback": {
+      "main": [
+        [
+          {
+            "node": "Has Record to Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Record to Store": {
+      "main": [
+        [
+          {
+            "node": "Store Risk Assessment and Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Risk Assessment and Escalation": {
+      "main": [
+        [
+          {
+            "node": "Should Escalate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Escalate": {
+      "main": [
+        [
+          {
+            "node": "Record Risk Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Skipped or Failed Result": {
+      "main": [
+        [
+          {
+            "node": "Record Result Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b0ade2cd-7d6b-4ec9-add1-67b608880bd9",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "rbeCnksQoRVF1lqf",
+  "tags": []
+}

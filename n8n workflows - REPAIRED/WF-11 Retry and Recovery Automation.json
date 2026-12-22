@@ -1,0 +1,284 @@
+{
+  "name": "WF-11 Retry and Recovery Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "e6c22843-3f4f-4fbe-849b-a292f6ca4133",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Every 5 minutes: lists organizations, then claims due retry events per organization. Manual retry is requested in REQSORA (manual_retry=true on the queue item); n8n only reacts to the queue."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "workflow_name",
+              "value": "WF-11 Retry and Recovery Automation",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "api_base_url",
+              "value": "https://REPLACE_WITH_REQSORA_API_BASE_URL",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0b48c4d8-ccf2-4997-8799-abfa8fb982f2",
+      "name": "Prepare Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "notes": "SETUP REQUIRED: replace api_base_url with the real HTTPS REQSORA backend base URL."
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/organizations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "with_active_projects_only",
+              "value": "true"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "3b1c7e2a-5d44-4f0e-9a51-0a1d0c9e7a11",
+      "name": "Fetch Organizations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Prepare Config').first().json.api_base_url }}/api/internal/n8n/retry-queue/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { organization_id: $json.organization_id, limit: 25, lease_seconds: 300, workflow_name: 'WF-11 Retry and Recovery Automation', execution_id: String($execution.id) } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "7d58d1a7-5907-43a1-887f-8338bd758b23",
+      "name": "Claim Retry Queue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Prepare Config').first().json;\nconst rows = $input.all().map(i => i.json);\nconst failed = rows.filter(r => r && r.error).length;\nconst items = rows.filter(r => r && r.event_id && r.attempt_id && r.organization_id).slice(0, 100);\nif (failed > 0 && items.length === 0) throw new Error('retry_queue_claim_failed');\nreturn [{ json: { api_base_url: cfg.api_base_url, items: items } }];"
+      },
+      "id": "0d51fb9c-5ab8-46b0-940c-6113e6f61fea",
+      "name": "Validate Queue Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "notes": "Keeps only documented RetryQueueClaimItem rows (event_id, attempt_id, organization_id). Throws when every claim call failed so the failure reaches WF-12."
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "include": "allOtherFields",
+        "options": {
+          "destinationFieldName": "item"
+        }
+      },
+      "id": "ef3270c1-9afe-48fb-a819-8c3e98512b30",
+      "name": "Split Queue Items",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        0
+      ],
+      "notes": "At most 100 items per run."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YUv12K3zBtoCrI7P",
+          "cachedResultName": "SUB - Retry and Recovery Handler"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "api_base_url": "={{ $json.api_base_url }}",
+            "item": "={{ $json.item }}"
+          },
+          "schema": [
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "item",
+              "displayName": "item",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ]
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "87ad06c7-474b-464f-aada-4ae9f69766f9",
+      "name": "Retry and Recovery Handler",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1344,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches each claimed event through REQSORA and records the backend outcome."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Prepare Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch Organizations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Organizations": {
+      "main": [
+        [
+          {
+            "node": "Claim Retry Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Retry Queue": {
+      "main": [
+        [
+          {
+            "node": "Validate Queue Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Queue Response": {
+      "main": [
+        [
+          {
+            "node": "Split Queue Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Queue Items": {
+      "main": [
+        [
+          {
+            "node": "Retry and Recovery Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "85b7f545-bc38-4fdd-afaf-7a0a6ce89f44",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "qxdbk2a2Qjnjb027",
+  "tags": []
+}

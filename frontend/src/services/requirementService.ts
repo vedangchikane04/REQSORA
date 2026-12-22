@@ -64,4 +64,24 @@ export const requirementService = {
   remove: async (requirementId: string): Promise<void> => {
     await apiClient.delete(`/requirements/${requirementId}`);
   },
+  approve: async (
+    requirementId: string,
+    decisionNotes?: string
+  ): Promise<ProjectRequirement> => {
+    const { data } = await apiClient.post<ProjectRequirement>(
+      `/requirements/${requirementId}/approve`,
+      decisionNotes ? { decision_notes: decisionNotes } : {}
+    );
+    return data;
+  },
+  reject: async (
+    requirementId: string,
+    decisionNotes?: string
+  ): Promise<ProjectRequirement> => {
+    const { data } = await apiClient.post<ProjectRequirement>(
+      `/requirements/${requirementId}/reject`,
+      decisionNotes ? { decision_notes: decisionNotes } : {}
+    );
+    return data;
+  },
 };

@@ -17,6 +17,7 @@ from app.schemas.auth import (
     LoginRequest,
     OrganizationMembershipSummary,
     RegisterRequest,
+    UserProfileUpdateRequest,
     UserResponse,
 )
 from app.services.audit_service import AuditService
@@ -172,3 +173,23 @@ class AuthService:
             user=UserResponse.model_validate(user),
             organizations=self._build_membership_summaries(user.id),
         )
+
+    def update_profile(
+        self, user: User, payload: UserProfileUpdateRequest
+    ) -> CurrentUserResponse:
+        if payload.full_name is not None:
+            user.full_name = payload.full_name.strip()
+
+        if payload.new_password is not None:
+            if not payload.current_password or not verify_password(
+                payload.current_password, user.password_hash
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Current password is required and must be valid to change password.",
+                )
+            user.password_hash = hash_password(payload.new_password)
+
+        self.db.commit()
+        self.db.refresh(user)
+        return self.get_current_user_details(user)

@@ -1,0 +1,292 @@
+{
+  "name": "SUB - Validate and Reserve Event",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "event",
+              "type": "object"
+            },
+            {
+              "name": "workflow_name"
+            },
+            {
+              "name": "allowed_event_types"
+            },
+            {
+              "name": "api_base_url"
+            }
+          ]
+        }
+      },
+      "id": "119df102-2cb2-4f47-a785-14c9f662128a",
+      "name": "Reserve Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst ev = (input.event && typeof input.event === 'object' && !Array.isArray(input.event)) ? input.event : {};\nconst allowed = String(input.allowed_event_types || '').split(',').map(s => s.trim()).filter(Boolean);\nconst errors = [];\nconst idOk = (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 128 && /^[A-Za-z0-9_.:-]+$/.test(v.trim());\nfor (const f of ['event_id', 'tenant_id', 'project_id', 'actor_id']) {\n  if (!idOk(ev[f])) errors.push('invalid_or_missing:' + f);\n}\nconst type = typeof ev.event_type === 'string' ? ev.event_type.trim().toLowerCase() : '';\nif (!/^[a-z_]+(\\.[a-z_]+)+$/.test(type)) errors.push('invalid_or_missing:event_type');\nelse if (allowed.length > 0 && !allowed.includes(type)) errors.push('unsupported:event_type');\nconst rawTs = typeof ev.timestamp === 'string' ? ev.timestamp : (typeof ev.occurred_at === 'string' ? ev.occurred_at : '');\nconst ts = rawTs ? Date.parse(rawTs) : NaN;\nif (Number.isNaN(ts)) errors.push('invalid_or_missing:timestamp');\nelse if (ts > Date.now() + 24 * 3600 * 1000) errors.push('invalid:timestamp_in_future');\nconst schemaVer = typeof ev.schema_version === 'string' ? ev.schema_version : (ev.event_version === 1 ? '1.0' : '');\nif (!/^1\\.\\d+$/.test(schemaVer)) errors.push('unsupported:schema_version');\nif (!ev.data || typeof ev.data !== 'object' || Array.isArray(ev.data)) errors.push('invalid_or_missing:data');\nconst base = String(input.api_base_url || '');\nif (!/^https:\\/\\//i.test(base)) errors.push('config:api_base_url_must_be_https');\nconst event = Object.assign({}, ev, {\n  event_id: String(ev.event_id || '').trim(),\n  event_type: type,\n  tenant_id: String(ev.tenant_id || '').trim(),\n  project_id: String(ev.project_id || '').trim(),\n  actor_id: String(ev.actor_id || '').trim(),\n  timestamp: rawTs || ev.timestamp,\n  schema_version: schemaVer || ev.schema_version,\n});\nreturn [{ json: { valid: errors.length === 0, errors, event, workflow_name: String(input.workflow_name || ''), api_base_url: base.replace(/\\/+$/, '') } }];"
+      },
+      "id": "ae09b5b3-9149-4496-aa8c-55757ae3b2ab",
+      "name": "Validate Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "notes": "Schema validation for the standard REQSORA event envelope (schema_version 1.x). Unknown extra properties are preserved for backward compatibility. Error output lists field names only, never values. tenant_id/project_id are only syntactically checked here; authorization happens in the REQSORA backend during reservation."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6756969f-47c7-456b-891b-456a38f7f4f8",
+      "name": "Is Event Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/events/reserve",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { organization_id: $json.event.tenant_id, project_id: $json.event.project_id, event_type: $json.event.event_type, idempotency_key: $json.event.event_id, source_workflow: $json.workflow_name, correlation_id: $json.event.correlation_id || null, payload: { actor_id: $json.event.actor_id, schema_version: $json.event.schema_version, event_timestamp: $json.event.timestamp, data: $json.event.data }, max_attempts: 3, lease_seconds: 300 } }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "668af08b-f3d3-49c2-a99c-419cfbc846c9",
+      "name": "Reserve Event (Atomic)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r1",
+              "name": "valid",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "r2",
+              "name": "reservation_status",
+              "value": "={{ $json.error ? 'unavailable' : ($json.reserved === true ? 'new' : ($json.duplicate === true ? (['DELIVERED','COMPLETED','SKIPPED','DEAD_LETTER'].includes(String($json.status || '').toUpperCase()) ? 'already_processed' : 'already_processing') : 'rejected')) }}",
+              "type": "string"
+            },
+            {
+              "id": "r3",
+              "name": "reason",
+              "value": "={{ $json.error ? 'reservation_unavailable' : ($json.reason || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "r4",
+              "name": "execution_id",
+              "value": "={{ $json.event_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "r5",
+              "name": "attempt_count",
+              "value": "={{ (Number($json.retry_count) || 0) + 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "r6",
+              "name": "event",
+              "value": "={{ $('Validate Event').item.json.event }}",
+              "type": "object"
+            },
+            {
+              "id": "r7",
+              "name": "errors",
+              "value": "={{ [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "53cf171f-7724-4bfa-a583-5cc1eb67e17f",
+      "name": "Format Reservation Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "v1",
+              "name": "valid",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "v2",
+              "name": "reservation_status",
+              "value": "rejected",
+              "type": "string"
+            },
+            {
+              "id": "v3",
+              "name": "reason",
+              "value": "validation_failed",
+              "type": "string"
+            },
+            {
+              "id": "v4",
+              "name": "execution_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "v5",
+              "name": "attempt_count",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "v6",
+              "name": "event",
+              "value": "={{ {} }}",
+              "type": "object"
+            },
+            {
+              "id": "v7",
+              "name": "errors",
+              "value": "={{ $json.errors }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "48766c82-286d-4b5d-9c7c-28138bf442fd",
+      "name": "Format Validation Rejection",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        192
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Reserve Input": {
+      "main": [
+        [
+          {
+            "node": "Validate Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Event": {
+      "main": [
+        [
+          {
+            "node": "Is Event Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Event Valid": {
+      "main": [
+        [
+          {
+            "node": "Reserve Event (Atomic)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Validation Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reserve Event (Atomic)": {
+      "main": [
+        [
+          {
+            "node": "Format Reservation Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "af130e87-66e0-467c-af8e-2cf67726322b",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "taRcsnkVZKnuxUrY",
+  "tags": []
+}

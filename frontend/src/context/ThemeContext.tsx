@@ -8,11 +8,16 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
-const THEME_KEY = "dg_theme";
+const THEME_KEY = "reqsora_theme";
+const LEGACY_THEME_KEY = "dg_theme";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem(THEME_KEY);
+    const saved = localStorage.getItem(THEME_KEY) ?? localStorage.getItem(LEGACY_THEME_KEY);
+    if (!localStorage.getItem(THEME_KEY) && saved) {
+      localStorage.setItem(THEME_KEY, saved);
+      localStorage.removeItem(LEGACY_THEME_KEY);
+    }
     return saved === "dark" ? "dark" : "light";
   });
 

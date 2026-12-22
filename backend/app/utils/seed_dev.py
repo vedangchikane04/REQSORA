@@ -30,7 +30,7 @@ def run_seed() -> None:
         if user is None:
             user = User(
                 email=demo_email,
-                password_hash=hash_password("DeliveryGuard123!"),
+                password_hash=hash_password("Reqsora123!"),
                 full_name="Alex Morgan",
             )
             db.add(user)
@@ -132,7 +132,7 @@ def run_seed() -> None:
             )
 
         db.commit()
-        logger.info("Development seed completed (demo login: %s / DeliveryGuard123!)", demo_email)
+        logger.info("Development seed completed (demo login: %s / Reqsora123!)", demo_email)
     finally:
         db.close()
 

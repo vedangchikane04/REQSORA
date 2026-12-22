@@ -34,4 +34,18 @@ export const organizationService = {
     );
     return data;
   },
+  updateMemberRole: async (
+    organizationId: string,
+    memberId: string,
+    role: OrgRole
+  ): Promise<OrganizationMember> => {
+    const { data } = await apiClient.patch<OrganizationMember>(
+      `/organizations/${organizationId}/members/${memberId}`,
+      { role }
+    );
+    return data;
+  },
+  removeMember: async (organizationId: string, memberId: string): Promise<void> => {
+    await apiClient.delete(`/organizations/${organizationId}/members/${memberId}`);
+  },
 };

@@ -6,6 +6,8 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"Inter"', "system-ui", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
+        display: ['"Space Grotesk"', '"Inter"', "system-ui", "sans-serif"],
+        brand: ['"Michroma"', '"Space Grotesk"', "sans-serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
       },
       colors: {

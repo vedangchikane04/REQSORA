@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.project import ProjectPriority
-from app.models.requirement import RequirementStatus
+from app.models.requirement import RequirementApprovalStatus, RequirementStatus
 
 
 class RequirementCreate(BaseModel):
@@ -43,5 +43,14 @@ class RequirementResponse(BaseModel):
     acceptance_criteria: str | None
     current_status: str
     confidence_score: float | None
+    approval_status: str
+    approved_by: UUID | None
+    approved_at: datetime | None
+    source_type: str
+    source_document_id: UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class RequirementApprovalDecisionRequest(BaseModel):
+    decision_notes: str | None = Field(default=None, max_length=2000)

@@ -1,9 +1,18 @@
 import { apiClient } from "@/lib/api-client";
-import type { AuditLog, DashboardOverview, PaginatedResponse } from "@/types/api";
+import type {
+  AuditLog,
+  DashboardOverview,
+  PaginatedResponse,
+  ProjectDashboard,
+} from "@/types/api";
 
 export const dashboardService = {
   getOverview: async (): Promise<DashboardOverview> => {
     const { data } = await apiClient.get<DashboardOverview>("/dashboard/overview");
+    return data;
+  },
+  getProjectDashboard: async (projectId: string): Promise<ProjectDashboard> => {
+    const { data } = await apiClient.get<ProjectDashboard>(`/projects/${projectId}/dashboard`);
     return data;
   },
 };

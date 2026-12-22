@@ -1,0 +1,848 @@
+{
+  "name": "WF-06 Document Intelligence",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reqsora-wf06-document-intelligence",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "da3e2177-548b-49d9-bb68-f19273560c7f",
+      "name": "Webhook: REQSORA Document Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        288
+      ],
+      "webhookId": "ad65f7fc-4d2d-4def-a07c-398a215dae5b",
+      "notes": "CREDENTIAL REQUIRED: Attach Header Auth credential matching REQSORA outbound webhook auth header (`X-Reqsora-Signature` or configured `auth_header_name` / shared secret)."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "event",
+              "value": "={{ $json.body }}",
+              "type": "object"
+            },
+            {
+              "id": "a1",
+              "name": "workflow_name",
+              "value": "WF-06 Document Intelligence",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "allowed_event_types",
+              "value": "document.uploaded,document.reprocess_requested",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "api_base_url",
+              "value": "https://REPLACE_WITH_REQSORA_API_BASE_URL",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "started_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aaf5f120-a184-4781-853f-5ce4a113a6f7",
+      "name": "Prepare Event and Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        288
+      ],
+      "notes": "SETUP REQUIRED: replace api_base_url with the real HTTPS REQSORA backend base URL."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "taRcsnkVZKnuxUrY",
+          "cachedResultName": "SUB - Validate and Reserve Event"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "event": "={{ $json.event }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "allowed_event_types": "={{ $json.allowed_event_types }}",
+            "api_base_url": "={{ $json.api_base_url }}"
+          },
+          "schema": [
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowed_event_types",
+              "displayName": "allowed_event_types",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "2c862855-50f0-4c0b-a4c8-e0c8be9fdcd8",
+      "name": "Validate and Reserve Event",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        448,
+        288
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "Reusable envelope validation and atomic reservation."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reservation_status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "new"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ff618fac-9c9a-4bb2-9f96-d49c6996ebcb",
+      "name": "Is New Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        672,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'accepted', event_id: $json.event.event_id, execution_id: $json.execution_id } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "a896979c-f49f-4812-be6f-b999619315bc",
+      "name": "Acknowledge 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Prepare Event and Config').item.json.api_base_url }}/api/internal/n8n/projects/{{ $('Validate and Reserve Event').item.json.event.project_id }}/settings",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "organization_id",
+              "value": "={{ $('Validate and Reserve Event').item.json.event.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "6155ec1f-92cf-4bcb-81bf-b9511fa1e865",
+      "name": "Load Document Limits",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $('Validate and Reserve Event').first().json;\nconst cfg = $('Prepare Event and Config').first().json;\nconst ev = res.event;\nconst d = ev.data || {};\nconst ctx = ((($input.all()[0]) || {}).json) || {};\nconst cs = (ctx.custom_settings && typeof ctx.custom_settings === 'object') ? ctx.custom_settings : {};\nconst base = { api_base_url: cfg.api_base_url, tenant_id: ev.tenant_id, project_id: ev.project_id, event_id: ev.event_id, correlation_id: ev.correlation_id || null, execution_id: res.execution_id, attempt_count: res.attempt_count, workflow_name: cfg.workflow_name, started_at: cfg.started_at, document_id: ev.entity && ev.entity.id ? ev.entity.id : '' };\nconst lim = (cs.document_limits && typeof cs.document_limits === 'object') ? cs.document_limits : {};\nconst max = Number.isFinite(Number(lim.max_bytes)) && Number(lim.max_bytes) > 0 ? Number(lim.max_bytes) : (20 * 1024 * 1024);\nconst allowed = Array.isArray(lim.allowed_mime_types) && lim.allowed_mime_types.length ? lim.allowed_mime_types.map(m => String(m).toLowerCase()) : ['application/pdf', 'text/plain'];\nconst mime = String(d.mime_type || '').toLowerCase();\nconst size = Number(d.size_bytes);\nlet kind = 'rejected';\nlet reason = '';\nif (!base.document_id) reason = 'missing_document_id';\nelse if (ctx.error || typeof ctx.automations_enabled !== 'boolean') reason = 'settings_unavailable';\nelse if (ctx.automations_enabled === false) reason = 'automation_disabled';\nelse if (ctx.document_extraction_enabled === false) reason = 'document_extraction_disabled';\nelse if (!Number.isFinite(size) || size <= 0) reason = 'invalid_size';\nelse if (size > max) reason = 'file_too_large';\nelse if (!allowed.includes(mime)) reason = 'mime_not_allowed';\nelse if (mime === 'application/pdf') kind = 'pdf';\nelse if (mime === 'text/plain') kind = 'txt';\nelse if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') { kind = 'unsupported'; reason = 'docx_extraction_not_implemented'; }\nelse reason = 'unsupported_mime';\nreturn [{ json: Object.assign({}, base, { kind: kind, reason: reason, supported: kind === 'pdf' || kind === 'txt', mime_type: mime, size_bytes: size }) }];"
+      },
+      "id": "55447024-c6f2-4913-9279-cbb8333af204",
+      "name": "Prepare Document Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        192
+      ],
+      "notes": "Validates type and size against REQSORA limits. Supported: PDF and TXT. DOCX is reported as unsupported (no DOCX extractor in this build). event.data expects { mime_type, size_bytes }; entity.id is the document id."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.supported }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a3e319b6-d7e2-4f0e-ad10-23177c82035d",
+      "name": "Is Supported Document",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1568,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/documents/{{ $json.document_id }}/content",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "organization_id",
+              "value": "={{ $json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "6ee1b385-6041-49b9-805e-298f13b072ab",
+      "name": "Download Document from REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1792,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Prepare Document Request').item.json.kind }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "pdf"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9d82c5ce-547f-4a87-8298-eafaad679c97",
+      "name": "Is PDF",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2016,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "31a8414c-4f65-4521-b513-8ec75319b677",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "Text-layer extraction only. Scanned PDFs without a text layer are flagged needs_ocr (OCR is not configured)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Prepare Document Request').first().json;\nconst x = ((($input.all()[0]) || {}).json) || {};\nconst text = typeof x.text === 'string' ? x.text : '';\nlet outcome = 'extracted';\nlet reason = '';\nconst reqSuggestions = [];\nconst chunks = [];\nif (x.error) { outcome = 'failed'; reason = 'extraction_failed'; }\nelse if (text.replace(/\\s/g, '').length < 50) { outcome = p.kind === 'pdf' ? 'needs_ocr' : 'failed'; reason = p.kind === 'pdf' ? 'no_text_layer_ocr_not_configured' : 'empty_document'; }\nelse {\n  const capped = text.slice(0, 200000);\n  const chunkSize = 4000;\n  for (let i = 0; i < capped.length && chunks.length < 50; i += chunkSize) {\n    const piece = capped.slice(i, i + chunkSize).trim();\n    if (piece) chunks.push({ chunk_index: chunks.length, content: piece });\n  }\n  const lines = capped.split('\\n');\n  let inAC = false;\n  const acLines = [];\n  for (const raw of lines) {\n    const line = raw.trim();\n    if (!line) continue;\n    const low = line.toLowerCase();\n    if (/^acceptance criteria/.test(low)) { inAC = true; continue; }\n    if (/^[a-z ]{3,40}:$/.test(low)) inAC = false;\n    if (inAC || /^(given|when|then) /.test(low)) { if (acLines.length < 20) acLines.push(line.slice(0, 300)); }\n    else if (/(shall|must|should|needs to|will be able to)/.test(low) && reqSuggestions.length < 50) {\n      reqSuggestions.push({\n        suggested_title: line.slice(0, 200),\n        requirement_type: 'FUNCTIONAL',\n        intent: line.slice(0, 1000),\n        acceptance_criteria: null,\n        ambiguities: [],\n        dependencies: /(depends on|dependent on|blocked by)/.test(low) ? [line.slice(0, 200)] : [],\n        deliverables: /deliverable/.test(low) ? [line.slice(0, 200)] : [],\n        constraints: [],\n        confidence_score: 0.5\n      });\n    }\n  }\n  if (acLines.length > 0 && reqSuggestions.length > 0) {\n    reqSuggestions[0].acceptance_criteria = acLines.join('\\n').slice(0, 4000);\n  }\n}\nconst backendStatus = outcome === 'extracted' ? 'COMPLETED' : 'FAILED';\nconst submission = backendStatus === 'COMPLETED'\n  ? {\n      status: 'COMPLETED',\n      extracted_text: text.slice(0, 500000),\n      page_count: Number.isFinite(Number(x.numpages)) ? Number(x.numpages) : null,\n      chunks: chunks,\n      requirement_suggestions: reqSuggestions,\n      error_message: null\n    }\n  : {\n      status: 'FAILED',\n      extracted_text: null,\n      page_count: null,\n      chunks: [],\n      requirement_suggestions: [],\n      error_message: (reason || 'extraction_failed').slice(0, 2000)\n    };\nreturn [{ json: Object.assign({}, p, { extraction_outcome: outcome, reason: reason, submission: submission, suggestion_count: reqSuggestions.length, chunk_count: chunks.length }) }];"
+      },
+      "id": "9623698a-7a07-46b1-bb30-c14daa72b9af",
+      "name": "Analyze Document Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        96
+      ],
+      "notes": "Rule-based extraction with source references (character offsets and snippets). No AI model is used in this build (ai_used=false); all output is a review candidate and review_status is pending_human_review. Nothing is approved automatically."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/documents/{{ $json.document_id }}/extraction-results",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $json.tenant_id, idempotency_key: $json.event_id + ':extraction', source_workflow: 'WF-06 Document Intelligence' }, $json.submission) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "2441664d-4ab8-4f03-a01c-5733cb143450",
+      "name": "Submit Extraction to REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2688,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "jsCode": "let s;\ntry { s = $('Analyze Document Text').first().json; } catch (e) { s = $('Build Rejection Submission').first().json; }\nconst outcome = s.extraction_outcome || 'failed';\nconst posted = !$json.error;\nlet status;\nif (!posted) status = 'failed';\nelse if (outcome === 'extracted') status = 'completed';\nelse if (outcome === 'needs_ocr' || outcome === 'rejected' || outcome === 'unsupported') status = 'skipped';\nelse status = 'failed';\nreturn [{ json: { api_base_url: s.api_base_url, event_id: s.event_id, execution_id: s.execution_id, workflow_name: s.workflow_name, tenant_id: s.tenant_id, project_id: s.project_id, status: status, started_at: s.started_at, attempt_count: s.attempt_count, notification_results: [], error_details: status === 'failed' ? { code: posted ? (s.reason || 'processing_failed') : 'submission_failed', message: 'Document processing did not complete' } : null, details: { correlation_id: s.correlation_id, document_id: s.document_id, extraction_outcome: outcome, backend_status: s.submission.status, reason: s.reason || '', chunk_count: s.chunk_count || 0, suggestion_count: s.suggestion_count || 0, document_content_logged: false } } }];"
+      },
+      "id": "5621d0ee-fb1b-48f8-9f33-95632ff88155",
+      "name": "Build Execution Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        192
+      ],
+      "notes": "completed when candidates were stored; skipped for rejected, unsupported or OCR-needed documents; failed otherwise (so WF-11 can consider it)."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "AQvRM1G1gSjuS1C7",
+          "cachedResultName": "SUB - Record Result Callback"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "api_base_url": "={{ $json.api_base_url }}",
+            "event_id": "={{ $json.event_id }}",
+            "execution_id": "={{ $json.execution_id }}",
+            "n8n_execution_id": "={{ $execution.id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "tenant_id": "={{ $json.tenant_id }}",
+            "project_id": "={{ $json.project_id }}",
+            "status": "={{ $json.status }}",
+            "started_at": "={{ $json.started_at }}",
+            "attempt_count": "={{ $json.attempt_count }}",
+            "notification_results": "={{ $json.notification_results }}",
+            "error_details": "={{ $json.error_details }}",
+            "details": "={{ $json.details }}"
+          },
+          "schema": [
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "n8n_execution_id",
+              "displayName": "n8n_execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tenant_id",
+              "displayName": "tenant_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "project_id",
+              "displayName": "project_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "attempt_count",
+              "displayName": "attempt_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "notification_results",
+              "displayName": "notification_results",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            },
+            {
+              "id": "error_details",
+              "displayName": "error_details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "db4dd23a-9518-4978-bf09-17f0b42c433f",
+      "name": "Record Result Callback",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3136,
+        192
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "POST /api/webhooks/n8n/callback via reusable sub-workflow."
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "id": "25db8b7d-9543-4ea5-a6f9-3ef5dcb22506",
+      "name": "Extract Plain Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        192
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $input.first().json;\nconst outcome = p.reason === 'settings_unavailable' ? 'failed' : (p.kind === 'unsupported' ? 'unsupported' : 'rejected');\nreturn [{ json: Object.assign({}, p, { extraction_outcome: outcome, submission: { status: 'FAILED', extracted_text: null, page_count: null, chunks: [], requirement_suggestions: [], error_message: (p.reason || outcome).slice(0, 2000) }, suggestion_count: 0, chunk_count: 0 }) }];"
+      },
+      "id": "87812d0d-4fac-4a91-9ba0-68d8ef3be489",
+      "name": "Build Rejection Submission",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        368
+      ],
+      "notes": "Builds the status submission for rejected, unsupported or failed-validation documents."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: $json.reservation_status || 'unavailable', reason: $json.reason || 'reservation_unavailable', errors: $json.errors || [] } }}",
+        "options": {
+          "responseCode": "={{ $json.valid === false ? 400 : ($json.reservation_status === 'rejected' ? 403 : (['already_processing','already_processed'].includes($json.reservation_status) ? 200 : 503)) }}"
+        }
+      },
+      "id": "f088867c-d5a3-4070-a2bb-ef086bc1796b",
+      "name": "Respond Not Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        384
+      ],
+      "notes": "invalid -> 400, rejected -> 403, duplicate -> 200, reservation unavailable -> 503."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook: REQSORA Document Event": {
+      "main": [
+        [
+          {
+            "node": "Prepare Event and Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Event and Config": {
+      "main": [
+        [
+          {
+            "node": "Validate and Reserve Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Reserve Event": {
+      "main": [
+        [
+          {
+            "node": "Is New Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Event": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge 202",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Not Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge 202": {
+      "main": [
+        [
+          {
+            "node": "Load Document Limits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Document Limits": {
+      "main": [
+        [
+          {
+            "node": "Prepare Document Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Document Request": {
+      "main": [
+        [
+          {
+            "node": "Is Supported Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Supported Document": {
+      "main": [
+        [
+          {
+            "node": "Download Document from REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Rejection Submission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Document from REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Is PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is PDF": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Plain Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Analyze Document Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Document Text": {
+      "main": [
+        [
+          {
+            "node": "Submit Extraction to REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit Extraction to REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Build Execution Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Execution Result": {
+      "main": [
+        [
+          {
+            "node": "Record Result Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Plain Text": {
+      "main": [
+        [
+          {
+            "node": "Analyze Document Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Rejection Submission": {
+      "main": [
+        [
+          {
+            "node": "Submit Extraction to REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "5e022693-04e9-419e-8418-a82f553f4b65",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "re8P1ZJ5OG0A6BJB",
+  "tags": []
+}

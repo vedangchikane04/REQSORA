@@ -5,9 +5,11 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
+  FileWarning,
   FolderKanban,
-  Info,
+  GitBranch,
   ShieldAlert,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   Bar,
@@ -21,11 +23,12 @@ import {
 import { ActivityList } from "@/components/common/ActivityList";
 import { EmptyState } from "@/components/common/EmptyState";
 import { StatusBadge } from "@/components/common/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/AuthContext";
-import { formatDate, formatEnumLabel } from "@/lib/utils";
+import { formatDate, formatDateTime, formatEnumLabel } from "@/lib/utils";
 import { dashboardService } from "@/services/dashboardService";
 
 export function OverviewPage() {
@@ -41,14 +44,14 @@ export function OverviewPage() {
     return (
       <div className="space-y-6">
         <Skeleton className="h-8 w-64" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 w-full" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <Skeleton key={i} className="h-24 w-full" />
           ))}
         </div>
         <div className="grid gap-6 lg:grid-cols-2">
-          <Skeleton className="h-72 w-full" />
-          <Skeleton className="h-72 w-full" />
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-64 w-full" />
         </div>
       </div>
     );
@@ -77,120 +80,169 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Delivery Overview
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Live project, requirement, and audit metrics for {data.organization_name}.
+            Live project, requirement, evidence, scope, and risk intelligence for{" "}
+            {data.organization_name}.
           </p>
         </div>
-        <Link to="/app/projects">
-          <Button size="sm" className="gap-1.5">
-            Manage Projects
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/app/integrations">
+            <Button size="sm" variant="outline" className="gap-1.5">
+              <GitBranch className="h-3.5 w-3.5" />
+              Integrations
+            </Button>
+          </Link>
+          <Link to="/app/projects">
+            <Button size="sm" className="gap-1.5">
+              Manage Projects
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/* KPI Grid */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription className="text-xs font-medium uppercase">
-              Total Projects
-            </CardDescription>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5">
+            <CardDescription className="text-xs font-medium uppercase">Total Projects</CardDescription>
             <FolderKanban className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{metrics.total_projects}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Persisted in workspace</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription className="text-xs font-medium uppercase">
-              Active Projects
-            </CardDescription>
-            <CheckCircle2 className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{metrics.active_projects}</div>
-            <p className="mt-1 text-xs text-muted-foreground">Currently in execution</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription className="text-xs font-medium uppercase">
-              Awaiting Verification
-            </CardDescription>
-            <ClipboardCheck className="h-4 w-4 text-amber-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{metrics.requirements_awaiting_verification}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Out of {metrics.total_requirements} requirements
+            <div className="text-2xl font-semibold tabular-nums">{metrics.total_projects}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {metrics.active_projects} active in execution
             </p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription className="text-xs font-medium uppercase">
-              Open Delivery Risks
-            </CardDescription>
-            <AlertTriangle className="h-4 w-4 text-muted-foreground" />
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5">
+            <CardDescription className="text-xs font-medium uppercase">At-Risk Projects</CardDescription>
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
           </CardHeader>
           <CardContent>
-            {metrics.risk_intelligence_enabled ? (
-              <div className="text-2xl font-bold">{metrics.open_delivery_risks ?? 0}</div>
-            ) : (
-              <div className="text-sm font-semibold text-muted-foreground">Not Active</div>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {metrics.risk_intelligence_enabled
-                ? "Detected by risk engine"
-                : "Risk engine scheduled for Phase 2"}
+            <div className="text-2xl font-semibold tabular-nums">{metrics.at_risk_projects ?? 0}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {metrics.open_delivery_risks ?? 0} open risk detection(s)
             </p>
           </CardContent>
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5">
+            <CardDescription className="text-xs font-medium uppercase">
+              Open Scope Drift
+            </CardDescription>
+            <SlidersHorizontal className="h-4 w-4 text-blue-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-semibold tabular-nums">
+              {metrics.open_scope_drift_findings ?? 0}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Pending or confirmed findings
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5">
             <CardDescription className="text-xs font-medium uppercase">
               Pending Approvals
             </CardDescription>
-            <Info className="h-4 w-4 text-muted-foreground" />
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{metrics.pending_approvals}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Corrective actions awaiting sign-off
+            <div className="text-2xl font-semibold tabular-nums">{metrics.pending_approvals}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Change requests &amp; actions awaiting sign-off
             </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5">
+            <CardDescription className="text-xs font-medium uppercase">
+              Total Requirements
+            </CardDescription>
+            <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-semibold tabular-nums">{metrics.total_requirements}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {metrics.requirements_awaiting_verification} awaiting verification
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between pb-1.5">
+            <CardDescription className="text-xs font-medium uppercase">
+              Missing Evidence
+            </CardDescription>
+            <FileWarning className="h-4 w-4 text-rose-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-semibold tabular-nums">
+              {metrics.requirements_without_evidence ?? 0}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Requirements with zero linked evidence
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Integration Health Summary Span */}
+        <Card className="sm:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <div>
+              <CardTitle className="text-xs font-medium uppercase text-muted-foreground">
+                Integration Health
+              </CardTitle>
+            </div>
+            <Link to="/app/integrations" className="text-xs font-medium text-primary hover:underline">
+              Configure
+            </Link>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(data.integration_health ?? []).map((item) => (
+                <div key={item.provider} className="rounded-md border border-border p-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-medium">{formatEnumLabel(item.provider)}</span>
+                    <StatusBadge value={item.status} />
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {item.mapped_count} mapped ·{" "}
+                    {item.last_synced_at ? formatDateTime(item.last_synced_at) : "Never synced"}
+                  </p>
+                </div>
+              ))}
+            </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Real Data Charts + Honest Delivery Health */}
+      {/* Charts */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Project Status Distribution</CardTitle>
-            <CardDescription>
-              Live counts grouped by current project lifecycle status.
-            </CardDescription>
+            <CardTitle className="text-base">Project Status Distribution</CardTitle>
+            <CardDescription>Live counts grouped by current project lifecycle status.</CardDescription>
           </CardHeader>
           <CardContent>
             {projChartData.length === 0 ? (
-              <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-border text-sm text-muted-foreground">
+              <div className="flex h-52 items-center justify-center rounded-md border border-dashed border-border text-sm text-muted-foreground">
                 Create your first project to view status distribution.
               </div>
             ) : (
-              <div className="h-56 w-full">
+              <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={projChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -207,18 +259,16 @@ export function OverviewPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Requirement Verification Breakdown</CardTitle>
-            <CardDescription>
-              Live distribution across requirement verification states.
-            </CardDescription>
+            <CardTitle className="text-base">Requirement Verification Breakdown</CardTitle>
+            <CardDescription>Live distribution across requirement verification states.</CardDescription>
           </CardHeader>
           <CardContent>
             {reqChartData.length === 0 ? (
-              <div className="flex h-56 items-center justify-center rounded-md border border-dashed border-border text-sm text-muted-foreground">
+              <div className="flex h-52 items-center justify-center rounded-md border border-dashed border-border text-sm text-muted-foreground">
                 Add requirements inside a project to view verification progress.
               </div>
             ) : (
-              <div className="h-56 w-full">
+              <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={reqChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -234,30 +284,13 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      {/* Delivery Health Notice */}
-      <Card className="border-blue-200/80 bg-blue-50/40 dark:border-blue-900 dark:bg-blue-950/20">
-        <CardContent className="flex items-start gap-3 p-4">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-          <div className="text-sm">
-            <span className="font-semibold text-foreground">Delivery Health &amp; Intelligence Status: </span>
-            <span className="text-muted-foreground">
-              Currently displaying live PostgreSQL project and requirement metrics (
-              {metrics.total_projects} projects, {metrics.total_requirements} requirements).
-              Automated risk detections, scope drift alerts, and GitHub/Jira/Slack correlations
-              are unavailable until Phase 2 integrations are enabled—DeliveryGuard never
-              substitutes zero-risk placeholders for uncollected intelligence data.
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Project Overview Table & Recent Activity */}
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
-              <CardTitle>Project Overview</CardTitle>
-              <CardDescription>Recently updated projects in your organization.</CardDescription>
+              <CardTitle className="text-base">Active Workspace Projects</CardTitle>
+              <CardDescription>Recently updated projects in {data.organization_name}.</CardDescription>
             </div>
             <Link to="/app/projects" className="text-xs font-medium text-primary hover:underline">
               View all
@@ -281,14 +314,14 @@ export function OverviewPage() {
                       <th className="pb-2.5 font-medium">Project</th>
                       <th className="pb-2.5 font-medium">Status</th>
                       <th className="pb-2.5 font-medium">Priority</th>
-                      <th className="pb-2.5 font-medium">Progress</th>
-                      <th className="pb-2.5 font-medium">Target Date</th>
+                      <th className="pb-2.5 font-medium">Verified</th>
+                      <th className="pb-2.5 font-medium">Target</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {data.projects.map((p) => (
                       <tr key={p.id} className="hover:bg-muted/40">
-                        <td className="py-3 pr-3 font-medium">
+                        <td className="py-2.5 pr-3 font-medium">
                           <Link
                             to={`/app/projects/${p.id}`}
                             className="text-foreground hover:text-primary hover:underline"
@@ -296,26 +329,18 @@ export function OverviewPage() {
                             {p.name}
                           </Link>
                         </td>
-                        <td className="py-3 pr-3">
+                        <td className="py-2.5 pr-3">
                           <StatusBadge value={p.status} />
                         </td>
-                        <td className="py-3 pr-3">
+                        <td className="py-2.5 pr-3">
                           <StatusBadge value={p.priority} />
                         </td>
-                        <td className="py-3 pr-3">
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-secondary">
-                              <div
-                                className="h-full bg-primary"
-                                style={{ width: `${p.progress_percentage}%` }}
-                              />
-                            </div>
-                            <span className="text-xs text-muted-foreground">
-                              {p.progress_percentage}%
-                            </span>
-                          </div>
+                        <td className="py-2.5 pr-3">
+                          <Badge variant="outline" className="tabular-nums text-[11px]">
+                            {p.verified_requirement_count}/{p.requirement_count} ({p.progress_percentage}%)
+                          </Badge>
                         </td>
-                        <td className="py-3 text-xs text-muted-foreground">
+                        <td className="py-2.5 text-xs text-muted-foreground">
                           {formatDate(p.target_date)}
                         </td>
                       </tr>
@@ -329,8 +354,8 @@ export function OverviewPage() {
 
         <Card className="lg:col-span-5">
           <CardHeader>
-            <CardTitle>Recent Activity</CardTitle>
-            <CardDescription>Server-recorded audit events for this organization.</CardDescription>
+            <CardTitle className="text-base">Recent Audit Activity</CardTitle>
+            <CardDescription>Server-recorded governance events across this organization.</CardDescription>
           </CardHeader>
           <CardContent>
             <ActivityList activities={data.recent_activities} />

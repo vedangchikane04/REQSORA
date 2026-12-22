@@ -1,4 +1,43 @@
+from app.models.ai_governance import (
+    AIAnalysisRun,
+    ChangeRequest,
+    GeneratedReport,
+    RequirementAISuggestion,
+    RiskHistory,
+)
 from app.models.audit import AuditLog
+from app.models.automation import (
+    ApprovalActivity,
+    AutomationConfig,
+    AutomationErrorLog,
+    AutomationEvent,
+    AutomationRetryAttempt,
+    Notification,
+    NotificationDelivery,
+    NotificationPreference,
+    OutboundWebhookDelivery,
+    ProjectAutomationSettings,
+    RiskEscalation,
+)
+from app.models.documents import (
+    Document,
+    DocumentChunk,
+    DocumentExtractionRecord,
+    DocumentProcessingJob,
+    DocumentVersion,
+    DriveFolderMapping,
+    GoogleDriveConnection,
+)
+from app.models.github import (
+    CICheckRun,
+    GitHubBranch,
+    GitHubInstallation,
+    GitHubRepository,
+    GitHubWebhookDelivery,
+    ProjectRepositoryMapping,
+    PullRequestReview,
+)
+from app.models.integrations_common import InboundWebhookEvent, IntegrationSyncLog
 from app.models.intelligence import (
     Approval,
     CorrectiveAction,
@@ -10,9 +49,15 @@ from app.models.intelligence import (
     ScopeChange,
     ScopeVersion,
 )
+from app.models.jira import JiraConnection, JiraIssue, JiraProjectMapping
 from app.models.organization import Organization, OrganizationMember
 from app.models.project import Project, ProjectPriority, ProjectStatus
-from app.models.requirement import ProjectRequirement, RequirementStatus
+from app.models.requirement import (
+    ProjectRequirement,
+    RequirementApprovalStatus,
+    RequirementStatus,
+)
+from app.models.slack import SlackChannelMapping, SlackMessage, SlackWorkspace
 from app.models.user import User
 
 __all__ = [
@@ -24,6 +69,7 @@ __all__ = [
     "ProjectPriority",
     "ProjectRequirement",
     "RequirementStatus",
+    "RequirementApprovalStatus",
     "ScopeVersion",
     "ScopeChange",
     "ProjectTask",
@@ -34,4 +80,42 @@ __all__ = [
     "CorrectiveAction",
     "Approval",
     "AuditLog",
+    "GitHubInstallation",
+    "GitHubRepository",
+    "ProjectRepositoryMapping",
+    "GitHubBranch",
+    "PullRequestReview",
+    "CICheckRun",
+    "GitHubWebhookDelivery",
+    "JiraConnection",
+    "JiraProjectMapping",
+    "JiraIssue",
+    "SlackWorkspace",
+    "SlackChannelMapping",
+    "SlackMessage",
+    "GoogleDriveConnection",
+    "DriveFolderMapping",
+    "Document",
+    "DocumentVersion",
+    "DocumentProcessingJob",
+    "DocumentChunk",
+    "DocumentExtractionRecord",
+    "IntegrationSyncLog",
+    "InboundWebhookEvent",
+    "AIAnalysisRun",
+    "RequirementAISuggestion",
+    "RiskHistory",
+    "ChangeRequest",
+    "GeneratedReport",
+    "AutomationConfig",
+    "AutomationEvent",
+    "OutboundWebhookDelivery",
+    "Notification",
+    "NotificationPreference",
+    "ProjectAutomationSettings",
+    "NotificationDelivery",
+    "ApprovalActivity",
+    "RiskEscalation",
+    "AutomationRetryAttempt",
+    "AutomationErrorLog",
 ]

@@ -1,0 +1,21 @@
+{
+  "name": "REQSORA — AI Requirement & Delivery Intelligence Platform",
+  "short_name": "REQSORA",
+  "description": "Requirements aligned with reality. Connect requirements, development activity, project evidence and delivery intelligence in one unified platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070512",
+  "theme_color": "#070512",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/reqsora-app-icon.svg",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

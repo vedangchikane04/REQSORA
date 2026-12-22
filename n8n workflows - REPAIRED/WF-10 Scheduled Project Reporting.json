@@ -1,0 +1,945 @@
+{
+  "name": "WF-10 Scheduled Project Reporting",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "43769980-d84b-4d01-858d-c1ee0c04e770",
+      "name": "Daily 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Daily report. Time is in the n8n instance timezone; per-project timezone windows are decided by REQSORA in the data response."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "period",
+              "value": "daily",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c8c93bcb-b691-44fa-a946-dd19caf2c89f",
+      "name": "Set Period Daily",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "period",
+              "value": "={{ $json.period }}",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "workflow_name",
+              "value": "WF-10 Scheduled Project Reporting",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "api_base_url",
+              "value": "https://REPLACE_WITH_REQSORA_API_BASE_URL",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "started_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fe07daec-5aea-40c3-8ef8-d735bcd74e3b",
+      "name": "Report Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        192
+      ],
+      "notes": "SETUP REQUIRED: replace api_base_url with the real HTTPS REQSORA backend base URL. Organizations and projects are resolved from the REQSORA service API at runtime."
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/organizations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "with_active_projects_only",
+              "value": "true"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "0a7a1d52-3b6e-4f0f-9c21-5d8e7a4b1c01",
+      "name": "Fetch Organizations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        384
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Report Config').first().json.api_base_url }}/api/internal/n8n/projects",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "organization_id",
+              "value": "={{ $json.organization_id }}"
+            },
+            {
+              "name": "status",
+              "value": "ACTIVE"
+            },
+            {
+              "name": "limit",
+              "value": "200"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "0a7a1d52-3b6e-4f0f-9c21-5d8e7a4b1c02",
+      "name": "Fetch Projects",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        384
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Report Config').first().json;\nconst rows = $input.all().map(i => i.json);\nconst failed = rows.filter(r => r && r.error).length;\nconst out = rows.filter(r => r && r.project_id && r.organization_id && r.automations_enabled === true && r.reporting_enabled === true).map(r => ({ json: { project_id: r.project_id, organization_id: r.organization_id, project_name: r.name || '', api_base_url: cfg.api_base_url } }));\nif (failed > 0 && out.length === 0) throw new Error('project_list_failed');\nreturn out.slice(0, 200);"
+      },
+      "id": "0a7a1d52-3b6e-4f0f-9c21-5d8e7a4b1c03",
+      "name": "Select Reporting Projects",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        384
+      ],
+      "notes": "Keeps projects with automations_enabled and reporting_enabled (documented ServiceProjectItem flags). Zero projects ends the run quietly."
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/projects/{{ $json.project_id }}/reporting-data",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "organization_id",
+              "value": "={{ $json.organization_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "f7f9af12-1cb7-422a-97ff-6ee9999ce331",
+      "name": "Fetch Report Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "jsCode": "const nowIso = new Date().toISOString();\nconst mkEnvelope = (eventId, type, tenant, project, entityType, entityId, data) => ({\n  event_id: eventId, event_type: type, schema_version: '1.0', event_version: 1,\n  timestamp: nowIso, occurred_at: nowIso, organization_id: tenant, tenant_id: tenant,\n  project_id: project, actor_id: 'system', source: 'n8n-scheduler',\n  entity: { type: entityType, id: entityId }, data: data, correlation_id: 'sched-' + $execution.id\n});\nconst cfg = $('Report Config').first().json;\nconst ids = $('Select Reporting Projects').all();\nconst period = cfg.period;\nconst out = [];\nconst rows = $input.all();\nfor (let k = 0; k < rows.length; k++) {\n  const it = rows[k];\n  const d = it.json || {};\n  const pi = it.pairedItem;\n  const idx = (pi && typeof pi.item === 'number') ? pi.item : (Array.isArray(pi) && pi[0] ? pi[0].item : k);\n  const ref = ids[idx] ? ids[idx].json : (ids[k] ? ids[k].json : null);\n  if (!ref || !ref.project_id || d.error) continue;\n  const projectName = String(d.project_name || ref.project_name || ref.project_id).slice(0, 160);\n  const title = ('REQSORA ' + period.charAt(0).toUpperCase() + period.slice(1) + ' Health Report - ' + projectName + ' (' + nowIso.slice(0, 10) + ')').slice(0, 255);\n  const report = {\n    report_type: 'PROJECT_HEALTH',\n    title: title,\n    summary_json: {\n      period: period,\n      generated_at: nowIso,\n      project_name: projectName,\n      project_status: d.project_status || null,\n      priority: d.priority || null,\n      target_date: d.target_date || null,\n      metrics: (d.metrics && typeof d.metrics === 'object') ? d.metrics : {},\n      ai_commentary: null,\n      ai_status: 'not_configured'\n    },\n    source_references: Array.isArray(d.source_references) ? d.source_references : [],\n    content_format: 'JSON'\n  };\n  const eventId = ['report', period, ref.project_id, nowIso.slice(0, 10)].join(':');\n  out.push({ json: { event: mkEnvelope(eventId, 'report.scheduled', ref.organization_id, ref.project_id, 'project', ref.project_id, { report: report }), workflow_name: cfg.workflow_name, allowed_event_types: 'report.scheduled', api_base_url: cfg.api_base_url } });\n}\nreturn out;"
+      },
+      "id": "680612f5-3256-4d72-a112-3642cb50c31f",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        192
+      ],
+      "notes": "Wraps the reporting-data response unchanged (metric fields UNVERIFIED). Stakeholders are notified through POST /reports/{report_id}/notify after the report is saved. Builds the report from measured data only. Missing sections are listed as not available. AI commentary is NOT implemented in this build (ai_status is not_configured), so measured data and commentary can never be confused."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "taRcsnkVZKnuxUrY",
+          "cachedResultName": "SUB - Validate and Reserve Event"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "event": "={{ $json.event }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "allowed_event_types": "={{ $json.allowed_event_types }}",
+            "api_base_url": "={{ $json.api_base_url }}"
+          },
+          "schema": [
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowed_event_types",
+              "displayName": "allowed_event_types",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ]
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "81cdd4cb-4d56-4a92-98c8-e8566213cf59",
+      "name": "Reserve Report (Dedupe)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2016,
+        192
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "Atomic reservation per project and period so a repeated schedule run does not send a second report."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reservation_status }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "new"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bd13d900-5ad4-42a6-8a99-21f8fe980382",
+      "name": "Is New Report",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2240,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url ? $json.api_base_url : $(\"Report Config\").first().json.api_base_url }}/api/internal/n8n/projects/{{ $json.event.project_id }}/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $json.event.tenant_id, idempotency_key: $json.event.event_id, source_workflow: 'WF-10 Scheduled Project Reporting' }, $json.event.data.report) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "6966b340-9c34-4ac3-b232-a50a804770be",
+      "name": "Save Report to REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        192
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !$json.error && !!$json.report_id }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f950128a-3b87-404b-a389-a49135c929a3",
+      "name": "Should Notify Stakeholders",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2688,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Report Config').first().json.api_base_url }}/api/internal/n8n/projects/{{ $('Is New Report').item.json.event.project_id }}/reports/{{ $json.report_id }}/notify",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { organization_id: $('Is New Report').item.json.event.tenant_id, channels: ['IN_APP', 'EMAIL'], severity: 'INFO', roles: ['OWNER', 'ADMIN', 'PROJECT_MANAGER'], message: 'REQSORA ' + $('Report Config').first().json.period + ' report is ready for review.', source_workflow: 'WF-10' } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "251d87fa-d33a-4760-8929-1cd233df935b",
+      "name": "Notify Stakeholders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2912,
+        96
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const src = $('Is New Report').item.json;\nconst cfg = $('Report Config').first().json;\nconst saved = $('Save Report to REQSORA').item.json;\nconst saveFailed = !!saved.error;\nconst r = $json || {};\nconst rawResults = Array.isArray(r.results) ? r.results : [];\nconst results = rawResults.map(x => ({\n  channel: String(x.channel || '').toLowerCase(),\n  user_id: x.user_id || '',\n  action: x.action || '',\n  status: x.action === 'NOTIFIED' ? 'sent' : (x.action === 'RESERVED' ? 'queued' : 'skipped'),\n  reason: x.reason || (x.action === 'DUPLICATE' ? 'duplicate' : (x.action === 'RESERVED' ? 'delivery_reserved' : '')),\n  notification_id: x.notification_id || '',\n  delivery_id: x.delivery_id || ''\n}));\nconst okCount = results.filter(x => x.status === 'sent' || x.status === 'queued').length;\nlet status = 'skipped';\nif (r.error) status = 'failed';\nelse if (results.length > 0) status = okCount === results.length ? 'completed' : (okCount > 0 ? 'partially_completed' : 'skipped');\nif (saveFailed) status = 'failed';\nreturn { json: { api_base_url: cfg.api_base_url, event_id: src.event.event_id, execution_id: src.execution_id || '', workflow_name: cfg.workflow_name, tenant_id: src.event.tenant_id, project_id: src.event.project_id, status, started_at: cfg.started_at, attempt_count: src.attempt_count || 1, notification_results: results, error_details: saveFailed ? { code: 'report_save_failed', message: 'Report could not be saved in REQSORA' } : (r.error ? { code: 'notify_failed', message: 'Report notification call failed' } : null), details: { period: cfg.period, report_id: saved.report_id || '', report_title: saved.title || src.event.data.report.title, notified: true, in_app_created: Number(r.in_app_created) || 0, deliveries_reserved: Number(r.deliveries_reserved) || 0, duplicates: Number(r.duplicates) || 0, skipped: Number(r.skipped) || 0, correlation_id: src.event.correlation_id } } };"
+      },
+      "id": "3b989fcb-1556-418f-b1d2-6d395912f8de",
+      "name": "Build Result Notified",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3136,
+        96
+      ],
+      "notes": "Execution result after router."
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "AQvRM1G1gSjuS1C7",
+          "cachedResultName": "SUB - Record Result Callback"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "api_base_url": "={{ $json.api_base_url }}",
+            "event_id": "={{ $json.event_id }}",
+            "execution_id": "={{ $json.execution_id }}",
+            "n8n_execution_id": "={{ $execution.id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "tenant_id": "={{ $json.tenant_id }}",
+            "project_id": "={{ $json.project_id }}",
+            "status": "={{ $json.status }}",
+            "started_at": "={{ $json.started_at }}",
+            "attempt_count": "={{ $json.attempt_count }}",
+            "notification_results": "={{ $json.notification_results }}",
+            "error_details": "={{ $json.error_details }}",
+            "details": "={{ $json.details }}"
+          },
+          "schema": [
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "n8n_execution_id",
+              "displayName": "n8n_execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "tenant_id",
+              "displayName": "tenant_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "project_id",
+              "displayName": "project_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "attempt_count",
+              "displayName": "attempt_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "notification_results",
+              "displayName": "notification_results",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "array",
+              "removed": false
+            },
+            {
+              "id": "error_details",
+              "displayName": "error_details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object",
+              "removed": false
+            }
+          ]
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "b602960f-d4a1-4d21-b72d-6366dbfb704b",
+      "name": "Record Result Callback",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        3360,
+        192
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "POST /api/webhooks/n8n/callback via reusable sub-workflow."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const src = $('Is New Report').item.json;\nconst cfg = $('Report Config').first().json;\nconst saved = $('Save Report to REQSORA').item.json;\nconst saveFailed = !!saved.error;\nconst status = saveFailed ? 'failed' : 'completed';\nreturn { json: { api_base_url: cfg.api_base_url, event_id: src.event.event_id, execution_id: src.execution_id || '', workflow_name: cfg.workflow_name, tenant_id: src.event.tenant_id, project_id: src.event.project_id, status, started_at: cfg.started_at, attempt_count: src.attempt_count || 1, notification_results: [], error_details: saveFailed ? { code: 'report_save_failed', message: 'Report could not be saved in REQSORA' } : null, details: { period: cfg.period, report_id: saved.report_id || '', report_title: src.event.data.report.title, notified: false, correlation_id: src.event.correlation_id } } };"
+      },
+      "id": "82005ba7-3a4f-4f90-b10e-7de00d1d83a5",
+      "name": "Build Result Saved Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3136,
+        288
+      ],
+      "notes": "Execution result when no notification was needed or possible."
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "24e24e6a-25e4-4db3-92ef-11e1cf0625d1",
+      "name": "Weekly Monday 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        192
+      ],
+      "notes": "Weekly report (Mondays)."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "period",
+              "value": "weekly",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "93f25cf7-f4f6-4c2a-a971-b5ada6012e26",
+      "name": "Set Period Weekly",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "9f5475fb-d60f-4624-bc45-98aa17c64458",
+      "name": "Monthly 1st 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        384
+      ],
+      "notes": "Monthly report (first day of month)."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "period",
+              "value": "monthly",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b7a447df-3c2b-4e4c-a49c-a6eec9e43a24",
+      "name": "Set Period Monthly",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        384
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 08:00": {
+      "main": [
+        [
+          {
+            "node": "Set Period Daily",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Period Daily": {
+      "main": [
+        [
+          {
+            "node": "Report Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch Organizations",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Organizations": {
+      "main": [
+        [
+          {
+            "node": "Fetch Projects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Projects": {
+      "main": [
+        [
+          {
+            "node": "Select Reporting Projects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Reporting Projects": {
+      "main": [
+        [
+          {
+            "node": "Fetch Report Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Report Data": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Reserve Report (Dedupe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reserve Report (Dedupe)": {
+      "main": [
+        [
+          {
+            "node": "Is New Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Report": {
+      "main": [
+        [
+          {
+            "node": "Save Report to REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Report to REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Should Notify Stakeholders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Notify Stakeholders": {
+      "main": [
+        [
+          {
+            "node": "Notify Stakeholders",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Result Saved Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Stakeholders": {
+      "main": [
+        [
+          {
+            "node": "Build Result Notified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Result Notified": {
+      "main": [
+        [
+          {
+            "node": "Record Result Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Result Saved Only": {
+      "main": [
+        [
+          {
+            "node": "Record Result Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly Monday 08:00": {
+      "main": [
+        [
+          {
+            "node": "Set Period Weekly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Period Weekly": {
+      "main": [
+        [
+          {
+            "node": "Report Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monthly 1st 08:00": {
+      "main": [
+        [
+          {
+            "node": "Set Period Monthly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Period Monthly": {
+      "main": [
+        [
+          {
+            "node": "Report Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "baf4405d-fd64-485d-b661-424dd47a2e2b",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "mbiOfeb17RApkbvE",
+  "tags": []
+}

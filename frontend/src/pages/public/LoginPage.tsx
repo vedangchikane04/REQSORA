@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ShieldCheck } from "lucide-react";
+import { ReqsoraMark } from "@/components/common/ReqsoraLogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -39,7 +39,7 @@ export function LoginPage() {
     setServerError(null);
     try {
       await login(values);
-      toast.success("Signed in to DeliveryGuard.");
+      toast.success("Signed in to REQSORA.");
       navigate(from, { replace: true });
     } catch (err) {
       const msg = getApiErrorMessage(err, "Unable to sign in.");
@@ -49,61 +49,69 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-10rem)] items-center justify-center bg-slate-50/70 px-4 py-12">
-      <Card className="w-full max-w-md border-slate-200 bg-white">
-        <CardHeader className="space-y-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-slate-900 text-white">
-            <ShieldCheck className="h-5 w-5 text-blue-400" />
-          </div>
-          <CardTitle className="text-xl">Sign in to DeliveryGuard</CardTitle>
-          <CardDescription>
+    <div className="flex min-h-[calc(100vh-10rem)] items-center justify-center bg-[radial-gradient(ellipse_at_top,_rgba(99,102,241,0.22),_transparent_60%),#070512] px-4 py-14 text-slate-100">
+      <Card className="reqsora-panel-enter w-full max-w-md rounded-2xl border-white/[0.12] bg-[#0e0b1e] text-slate-100 shadow-2xl">
+        <CardHeader className="space-y-2.5">
+          <ReqsoraMark className="h-10 w-10 shadow-[0_0_24px_-6px_rgba(99,102,241,0.65)]" />
+          <CardTitle className="text-xl font-semibold text-white">Sign in to REQSORA</CardTitle>
+          <CardDescription className="text-slate-400">
             Access your organization&apos;s projects, requirements, and delivery audit trail.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
             {serverError && (
-              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
                 {serverError}
               </div>
             )}
 
             <div className="space-y-1.5">
-              <Label htmlFor="email">Work Email</Label>
+              <Label htmlFor="email" className="text-slate-300">
+                Work Email
+              </Label>
               <Input
                 id="email"
                 type="email"
                 autoComplete="email"
                 placeholder="name@company.com"
+                className="border-white/15 bg-[#080614] text-white placeholder:text-slate-500 focus-visible:ring-indigo-500"
                 {...register("email")}
               />
               {errors.email && (
-                <p className="text-xs text-red-600">{errors.email.message}</p>
+                <p className="text-xs text-rose-300">{errors.email.message}</p>
               )}
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password" className="text-slate-300">
+                Password
+              </Label>
               <Input
                 id="password"
                 type="password"
                 autoComplete="current-password"
                 placeholder="••••••••"
+                className="border-white/15 bg-[#080614] text-white placeholder:text-slate-500 focus-visible:ring-indigo-500"
                 {...register("password")}
               />
               {errors.password && (
-                <p className="text-xs text-red-600">{errors.password.message}</p>
+                <p className="text-xs text-rose-300">{errors.password.message}</p>
               )}
             </div>
 
-            <Button type="submit" className="w-full" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              className="w-full rounded-full bg-indigo-600 text-white shadow-[0_0_28px_-4px_rgba(99,102,241,0.8)] hover:bg-indigo-500"
+              disabled={isSubmitting}
+            >
               {isSubmitting ? "Signing in..." : "Sign In"}
             </Button>
           </form>
 
-          <p className="mt-5 text-center text-sm text-slate-600">
+          <p className="mt-5 text-center text-sm text-slate-400">
             Don&apos;t have an account?{" "}
-            <Link to="/register" className="font-medium text-blue-600 hover:underline">
+            <Link to="/register" className="font-medium text-indigo-300 hover:text-indigo-200 hover:underline">
               Create your workspace
             </Link>
           </p>

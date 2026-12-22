@@ -1,8 +1,9 @@
+from datetime import datetime
 import uuid
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Float, ForeignKey, Index, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import DateTime, Float, ForeignKey, Index, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -21,6 +22,13 @@ class RequirementStatus(str, Enum):
     BLOCKED = "BLOCKED"
     INCOMPLETE = "INCOMPLETE"
     UNCERTAIN = "UNCERTAIN"
+
+
+class RequirementApprovalStatus(str, Enum):
+    DRAFT = "DRAFT"
+    PENDING_APPROVAL = "PENDING_APPROVAL"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
 
 
 class ProjectRequirement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -54,5 +62,24 @@ class ProjectRequirement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=RequirementStatus.NOT_STARTED.value,
     )
     confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    approval_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=RequirementApprovalStatus.DRAFT.value,
+    )
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="MANUAL")
+    source_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     project: Mapped["Project"] = relationship(back_populates="requirements")

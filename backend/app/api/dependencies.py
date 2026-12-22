@@ -1,3 +1,4 @@
+import hmac
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -6,6 +7,7 @@ from fastapi import Depends, Header, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.permissions import has_permission
 from app.core.security import decode_access_token
@@ -40,6 +42,48 @@ class RequirementContext:
     user: User
     requirement: ProjectRequirement
     membership: OrganizationMember
+
+
+@dataclass
+class N8nServiceContext:
+    """Authenticated n8n service-to-service caller context."""
+
+    service_name: str
+    workflow_name: str | None = None
+    execution_id: str | None = None
+    correlation_id: str | None = None
+
+
+def require_n8n_service_auth(
+    x_reqsora_service_key: str | None = Header(default=None, alias="X-Reqsora-Service-Key"),
+    x_n8n_workflow: str | None = Header(default=None, alias="X-N8N-Workflow"),
+    x_n8n_execution_id: str | None = Header(default=None, alias="X-N8N-Execution-ID"),
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-ID"),
+) -> N8nServiceContext:
+    """Validate inbound service-to-service API key for n8n -> REQSORA calls.
+
+    Strictly separate from user JWTs and outbound n8n webhook credentials.
+    """
+    settings = get_settings()
+    expected = (settings.N8N_INBOUND_SERVICE_KEY or "").strip()
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="N8N_INBOUND_SERVICE_KEY is not configured on the server.",
+        )
+    if not x_reqsora_service_key or not hmac.compare_digest(
+        expected, x_reqsora_service_key.strip()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing service authentication key.",
+        )
+    return N8nServiceContext(
+        service_name="n8n",
+        workflow_name=(x_n8n_workflow or "").strip()[:160] or None,
+        execution_id=(x_n8n_execution_id or "").strip()[:160] or None,
+        correlation_id=(x_correlation_id or "").strip()[:160] or None,
+    )
 
 
 def get_current_user(

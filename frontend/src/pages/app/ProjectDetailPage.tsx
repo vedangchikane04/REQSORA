@@ -2,21 +2,21 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   Calendar,
-  CheckSquare,
+  Check,
   ClipboardList,
   Eye,
   FileBarChart2,
-  GitBranch,
+  Link2,
   Pencil,
   Plus,
   Search,
   SlidersHorizontal,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActivityList } from "@/components/common/ActivityList";
@@ -30,11 +30,16 @@ import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/context/AuthContext";
+import { ProjectDevelopmentActivitySection } from "@/features/github/ProjectDevelopmentActivitySection";
+import { ProjectConnectorsTab } from "@/features/integrations/ProjectConnectorsTab";
 import { ProjectFormModal } from "@/features/projects/ProjectFormModal";
 import { RequirementFormModal } from "@/features/requirements/RequirementFormModal";
 import { getApiErrorMessage } from "@/lib/api-client";
 import { cn, formatDate, formatEnumLabel } from "@/lib/utils";
-import { activityService } from "@/services/dashboardService";
+import { dashboardService } from "@/services/dashboardService";
+import { documentService } from "@/services/documentService";
+import { governanceService } from "@/services/governanceService";
+import { intelligenceService } from "@/services/intelligenceService";
 import { organizationService } from "@/services/organizationService";
 import { projectService, type ProjectPayload } from "@/services/projectService";
 import { requirementService, type RequirementPayload } from "@/services/requirementService";
@@ -46,19 +51,19 @@ type TabId =
   | "scope-changes"
   | "development-activity"
   | "risks"
-  | "corrective-actions"
+  | "traceability"
   | "integrations"
   | "reports";
 
 const PROJECT_TABS: { id: TabId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "requirements", label: "Requirements" },
-  { id: "scope-changes", label: "Scope Changes" },
+  { id: "traceability", label: "Evidence & Traceability" },
   { id: "development-activity", label: "Development Activity" },
+  { id: "scope-changes", label: "Scope & Change Requests" },
   { id: "risks", label: "Risks" },
-  { id: "corrective-actions", label: "Corrective Actions" },
   { id: "integrations", label: "Integrations" },
-  { id: "reports", label: "Reports" },
+  { id: "reports", label: "Documents & Reports" },
 ];
 
 export function ProjectDetailPage() {
@@ -70,7 +75,6 @@ export function ProjectDetailPage() {
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [editProjectOpen, setEditProjectOpen] = useState(false);
 
-  // Requirements filters & modals
   const [reqSearch, setReqSearch] = useState("");
   const [reqStatus, setReqStatus] = useState<RequirementStatus | "">("");
   const [reqPriority, setReqPriority] = useState<ProjectPriority | "">("");
@@ -82,12 +86,19 @@ export function ProjectDetailPage() {
   const role = activeOrganization?.role ?? "VIEWER";
   const canEditProject = ["OWNER", "ADMIN", "PROJECT_MANAGER"].includes(role);
   const canManageReq = ["OWNER", "ADMIN", "PROJECT_MANAGER", "MEMBER"].includes(role);
+  const canApproveReq = ["OWNER", "ADMIN", "PROJECT_MANAGER"].includes(role);
   const canDeleteReq = ["OWNER", "ADMIN", "PROJECT_MANAGER"].includes(role);
 
   const projectQuery = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectService.get(projectId!),
     enabled: Boolean(projectId),
+  });
+
+  const projectDashboardQuery = useQuery({
+    queryKey: ["project-dashboard", projectId],
+    queryFn: () => dashboardService.getProjectDashboard(projectId!),
+    enabled: Boolean(projectId && activeTab === "overview"),
   });
 
   const requirementsQuery = useQuery({
@@ -102,16 +113,46 @@ export function ProjectDetailPage() {
     enabled: Boolean(projectId),
   });
 
-  const activitiesQuery = useQuery({
-    queryKey: ["project-activities", projectId],
-    queryFn: () => activityService.listByProject(projectId!, 1, 20),
-    enabled: Boolean(projectId),
-  });
-
   const membersQuery = useQuery({
     queryKey: ["org-members", activeOrganization?.organization_id],
     queryFn: () => organizationService.listMembers(activeOrganization!.organization_id),
     enabled: Boolean(activeOrganization),
+  });
+
+  const traceabilityQuery = useQuery({
+    queryKey: ["project-traceability", projectId],
+    queryFn: () => intelligenceService.getTraceability(projectId!),
+    enabled: Boolean(projectId && activeTab === "traceability"),
+  });
+
+  const scopeDriftQuery = useQuery({
+    queryKey: ["project-scope-drift", projectId],
+    queryFn: () => intelligenceService.listProjectScopeDrift(projectId!),
+    enabled: Boolean(projectId && activeTab === "scope-changes"),
+  });
+
+  const crQuery = useQuery({
+    queryKey: ["project-crs", projectId],
+    queryFn: () => governanceService.listChangeRequests(projectId!),
+    enabled: Boolean(projectId && activeTab === "scope-changes"),
+  });
+
+  const risksQuery = useQuery({
+    queryKey: ["project-risks-tab", projectId],
+    queryFn: () => intelligenceService.getProjectRisks(projectId!),
+    enabled: Boolean(projectId && activeTab === "risks"),
+  });
+
+  const docsQuery = useQuery({
+    queryKey: ["project-docs-tab", projectId],
+    queryFn: () => documentService.listByProject(projectId!),
+    enabled: Boolean(projectId && activeTab === "reports"),
+  });
+
+  const reportsQuery = useQuery({
+    queryKey: ["project-reports-tab", projectId],
+    queryFn: () => governanceService.listReports(projectId!),
+    enabled: Boolean(projectId && activeTab === "reports"),
   });
 
   const updateProjectMutation = useMutation({
@@ -119,7 +160,7 @@ export function ProjectDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["project", projectId] });
       queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["project-activities", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["project-dashboard", projectId] });
       toast.success("Project updated.");
       setEditProjectOpen(false);
     },
@@ -131,7 +172,6 @@ export function ProjectDetailPage() {
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ["requirements", projectId] });
       queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["project-activities", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success(`Requirement ${created.requirement_code} added.`);
       setReqFormOpen(false);
@@ -145,7 +185,6 @@ export function ProjectDetailPage() {
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ["requirements", projectId] });
       queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["project-activities", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success(`Requirement ${updated.requirement_code} updated.`);
       setEditingReq(null);
@@ -154,12 +193,22 @@ export function ProjectDetailPage() {
     onError: (err) => toast.error(getApiErrorMessage(err, "Failed to update requirement.")),
   });
 
+  const approveReqMutation = useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+      approve ? requirementService.approve(id) : requirementService.reject(id),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["requirements", projectId] });
+      queryClient.invalidateQueries({ queryKey: ["project-dashboard", projectId] });
+      toast.success(`Requirement ${updated.requirement_code} ${updated.approval_status?.toLowerCase()}.`);
+    },
+    onError: (err) => toast.error(getApiErrorMessage(err, "Failed to update approval status.")),
+  });
+
   const deleteReqMutation = useMutation({
     mutationFn: (id: string) => requirementService.remove(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["requirements", projectId] });
       queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-      queryClient.invalidateQueries({ queryKey: ["project-activities", projectId] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Requirement deleted.");
       setDeletingReq(null);
@@ -193,6 +242,7 @@ export function ProjectDetailPage() {
   }
 
   const project = projectQuery.data;
+  const projDash = projectDashboardQuery.data;
 
   const handleSaveRequirement = async (payload: RequirementPayload) => {
     if (editingReq) {
@@ -204,7 +254,6 @@ export function ProjectDetailPage() {
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb & Header */}
       <div>
         <Link
           to="/app/projects"
@@ -216,7 +265,7 @@ export function ProjectDetailPage() {
         <div className="mt-2 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
               <StatusBadge value={project.status} />
               <StatusBadge value={project.priority} />
             </div>
@@ -254,7 +303,7 @@ export function ProjectDetailPage() {
         </div>
       </div>
 
-      {/* 8-Tab Navigation */}
+      {/* Navigation Tabs */}
       <div className="overflow-x-auto border-b border-border">
         <nav className="-mb-px flex gap-5" aria-label="Project workspace tabs">
           {PROJECT_TABS.map((tab) => (
@@ -280,151 +329,201 @@ export function ProjectDetailPage() {
         </nav>
       </div>
 
-      {/* Tab 1: Overview */}
+      {/* Overview Tab (Real Project Dashboard) */}
       {activeTab === "overview" && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-8">
-            <Card>
-              <CardHeader>
-                <CardTitle>Delivery Summary &amp; Timeline</CardTitle>
-                <CardDescription>
-                  Verified requirement completion and scheduled delivery dates.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-sm">
-                    <span className="font-medium">Requirement Verification Progress</span>
-                    <span className="text-muted-foreground">
-                      {project.verified_requirement_count} of {project.requirement_count} verified (
-                      {project.progress_percentage}%)
-                    </span>
+        <div className="space-y-6">
+          {projDash && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Card>
+                <CardHeader className="pb-1.5">
+                  <CardDescription className="text-xs uppercase">Project Health</CardDescription>
+                </CardHeader>
+                <CardContent className="flex items-center justify-between">
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {projDash.health_score !== null ? `${projDash.health_score}%` : "—"}
+                  </span>
+                  <StatusBadge value={projDash.health_status} />
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-1.5">
+                  <CardDescription className="text-xs uppercase">
+                    Evidence Completeness
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-semibold tabular-nums">
+                    {projDash.evidence_completeness_pct}%
                   </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-                    <div
-                      className="h-full bg-primary transition-all"
-                      style={{ width: `${project.progress_percentage}%` }}
-                    />
+                  <p className="text-xs text-muted-foreground">
+                    {projDash.pull_requests_count} PRs · {projDash.jira_issues_count} Jira ·{" "}
+                    {projDash.documents_count} Docs
+                  </p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-1.5">
+                  <CardDescription className="text-xs uppercase">
+                    Scope Drift &amp; Risks
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-semibold tabular-nums">
+                    {projDash.scope_drift_count} / {projDash.open_risks_count}
                   </div>
-                </div>
+                  <p className="text-xs text-muted-foreground">
+                    {projDash.blockers_count} active blocker(s)
+                  </p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-1.5">
+                  <CardDescription className="text-xs uppercase">Pending Approvals</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-semibold tabular-nums">
+                    {projDash.pending_approvals_count}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {projDash.slack_messages_count} Slack context msgs
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          )}
 
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div className="rounded-md border border-border p-3.5">
-                    <p className="text-xs font-medium uppercase text-muted-foreground">Status</p>
-                    <div className="mt-1.5">
-                      <StatusBadge value={project.status} />
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-6 lg:col-span-8">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Delivery Summary &amp; Timeline</CardTitle>
+                  <CardDescription>
+                    Verified requirement completion and scheduled delivery dates.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between text-sm">
+                      <span className="font-medium">Requirement Verification Progress</span>
+                      <span className="text-muted-foreground">
+                        {project.verified_requirement_count} of {project.requirement_count} verified (
+                        {project.progress_percentage}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
+                      <div
+                        className="h-full bg-primary transition-all"
+                        style={{ width: `${project.progress_percentage}%` }}
+                      />
                     </div>
                   </div>
-                  <div className="rounded-md border border-border p-3.5">
-                    <p className="text-xs font-medium uppercase text-muted-foreground">
-                      Start Date
-                    </p>
-                    <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium">
-                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                      {formatDate(project.start_date)}
-                    </p>
-                  </div>
-                  <div className="rounded-md border border-border p-3.5">
-                    <p className="text-xs font-medium uppercase text-muted-foreground">
-                      Target Date
-                    </p>
-                    <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium">
-                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                      {formatDate(project.target_date)}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Project Activity</CardTitle>
-                <CardDescription>Audit log events scoped to this project.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ActivityList
-                  activities={activitiesQuery.data?.items ?? []}
-                  emptyMessage="No project activity logged yet."
-                />
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="space-y-6 lg:col-span-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                  Organization Team
-                </CardTitle>
-                <CardDescription>Authorized members in {activeOrganization?.organization_name}.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-2.5">
-                  {(membersQuery.data ?? []).map((member) => (
-                    <li
-                      key={member.id}
-                      className="flex items-center justify-between gap-2 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{member.full_name}</p>
-                        <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="rounded-md border border-border p-3.5">
+                      <p className="text-xs font-medium uppercase text-muted-foreground">Status</p>
+                      <div className="mt-1.5">
+                        <StatusBadge value={project.status} />
                       </div>
-                      <Badge variant="outline" className="shrink-0 text-[10px]">
-                        {formatEnumLabel(member.role)}
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
+                    </div>
+                    <div className="rounded-md border border-border p-3.5">
+                      <p className="text-xs font-medium uppercase text-muted-foreground">
+                        Start Date
+                      </p>
+                      <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium">
+                        <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                        {formatDate(project.start_date)}
+                      </p>
+                    </div>
+                    <div className="rounded-md border border-border p-3.5">
+                      <p className="text-xs font-medium uppercase text-muted-foreground">
+                        Target Date
+                      </p>
+                      <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium">
+                        <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                        {formatDate(project.target_date)}
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Quick Actions</CardTitle>
-                <CardDescription>Available Phase 1 actions for this project.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <Button
-                  variant="outline"
-                  className="w-full justify-start gap-2"
-                  onClick={() => setActiveTab("requirements")}
-                >
-                  <ClipboardList className="h-4 w-4" />
-                  Browse Project Requirements
-                </Button>
-                {canManageReq && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Project Activity</CardTitle>
+                  <CardDescription>Audit log events scoped to this project.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <ActivityList
+                    activities={projDash?.recent_activities ?? []}
+                    emptyMessage="No project activity logged yet."
+                  />
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="space-y-6 lg:col-span-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                    Organization Team
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ul className="space-y-2.5">
+                    {(membersQuery.data ?? []).map((member) => (
+                      <li
+                        key={member.id}
+                        className="flex items-center justify-between gap-2 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{member.full_name}</p>
+                          <p className="truncate text-xs text-muted-foreground">{member.email}</p>
+                        </div>
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          {formatEnumLabel(member.role)}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Quick Actions</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
                   <Button
                     variant="outline"
                     className="w-full justify-start gap-2"
-                    onClick={() => {
-                      setActiveTab("requirements");
-                      setEditingReq(null);
-                      setReqFormOpen(true);
-                    }}
+                    onClick={() => setActiveTab("traceability")}
                   >
-                    <Plus className="h-4 w-4" />
-                    Add Manual Requirement
+                    <Link2 className="h-4 w-4" />
+                    Inspect Evidence Traceability
                   </Button>
-                )}
-                {canEditProject && (
                   <Button
                     variant="outline"
                     className="w-full justify-start gap-2"
-                    onClick={() => setEditProjectOpen(true)}
+                    onClick={() => setActiveTab("integrations")}
                   >
-                    <Pencil className="h-4 w-4" />
-                    Update Status or Timeline
+                    <SlidersHorizontal className="h-4 w-4" />
+                    Configure Connectors
                   </Button>
-                )}
-              </CardContent>
-            </Card>
+                  <Link to="/app/documents" className="block">
+                    <Button variant="outline" className="w-full justify-start gap-2">
+                      <FileBarChart2 className="h-4 w-4" />
+                      Upload SOW / PRD Documents
+                    </Button>
+                  </Link>
+                </CardContent>
+              </Card>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Tab 2: Requirements */}
+      {/* Requirements Tab */}
       {activeTab === "requirements" && (
         <div className="space-y-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -485,7 +584,7 @@ export function ProjectDetailPage() {
             <EmptyState
               icon={ClipboardList}
               title="No requirements recorded yet"
-              description="Add structured requirements manually with acceptance criteria. Automated SOW/PRD document extraction will plug into this module in Phase 2."
+              description="Add structured requirements manually or extract candidates from uploaded SOW/PRD documents."
               action={
                 canManageReq ? (
                   <Button
@@ -507,9 +606,9 @@ export function ProjectDetailPage() {
                     <tr className="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
                       <th className="px-4 py-3 font-medium">Code</th>
                       <th className="px-4 py-3 font-medium">Requirement</th>
-                      <th className="px-4 py-3 font-medium">Category</th>
                       <th className="px-4 py-3 font-medium">Priority</th>
                       <th className="px-4 py-3 font-medium">Status</th>
+                      <th className="px-4 py-3 font-medium">Approval</th>
                       <th className="px-4 py-3 text-right font-medium">Actions</th>
                     </tr>
                   </thead>
@@ -527,17 +626,41 @@ export function ProjectDetailPage() {
                             </p>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">
-                          {req.category || "—"}
-                        </td>
                         <td className="px-4 py-3">
                           <StatusBadge value={req.priority} />
                         </td>
                         <td className="px-4 py-3">
                           <StatusBadge value={req.current_status} />
                         </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge value={req.approval_status || "DRAFT"} />
+                        </td>
                         <td className="px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-1">
+                            {canApproveReq && req.approval_status !== "APPROVED" && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Approve requirement"
+                                onClick={() =>
+                                  approveReqMutation.mutate({ id: req.id, approve: true })
+                                }
+                              >
+                                <Check className="h-4 w-4 text-emerald-600" />
+                              </Button>
+                            )}
+                            {canApproveReq && req.approval_status !== "REJECTED" && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Reject requirement"
+                                onClick={() =>
+                                  approveReqMutation.mutate({ id: req.id, approve: false })
+                                }
+                              >
+                                <X className="h-4 w-4 text-amber-600" />
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"
@@ -582,59 +705,244 @@ export function ProjectDetailPage() {
         </div>
       )}
 
-      {/* Future Phase 2+ Tabs */}
-      {activeTab === "scope-changes" && (
-        <EmptyState
-          icon={SlidersHorizontal}
-          badge="Planned · Phase 2"
-          title="Scope Change Detection Engine"
-          description="Tracks baseline scope versions and detects unapproved scope expansions from Jira, Slack, and pull requests. Database tables (`scope_versions`, `scope_changes`) are provisioned and ready for Phase 2."
-        />
+      {/* Traceability Tab */}
+      {activeTab === "traceability" && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base">Requirement Traceability Summary</CardTitle>
+              <CardDescription>
+                {traceabilityQuery.data
+                  ? `${traceabilityQuery.data.fully_supported_count} fully supported · ${traceabilityQuery.data.partially_supported_count} partial · ${traceabilityQuery.data.no_evidence_count} no evidence`
+                  : "Inspect requirement-to-code and document traceability."}
+              </CardDescription>
+            </div>
+            <Link to="/app/evidence">
+              <Button size="sm">Open Full Traceability Matrix</Button>
+            </Link>
+          </CardHeader>
+          <CardContent>
+            <div className="divide-y divide-border">
+              {(traceabilityQuery.data?.rows ?? []).map((row) => (
+                <div key={row.requirement_id} className="flex items-center justify-between py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-primary">
+                      {row.requirement_code}
+                    </span>
+                    <span className="text-sm font-medium">{row.title}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {row.evidence_count} evidence link(s)
+                    </span>
+                    <StatusBadge value={row.traceability_state} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
+      {/* Development Activity Tab */}
       {activeTab === "development-activity" && (
-        <EmptyState
-          icon={Activity}
-          badge="Planned · Phase 2"
-          title="Development Activity Correlation"
-          description="Ingests commits, pull requests, and issue transitions from GitHub and Jira to correlate engineering activity with project requirements."
+        <ProjectDevelopmentActivitySection
+          projectId={project.id}
+          onOpenIntegrations={() => setActiveTab("integrations")}
         />
       )}
 
+      {/* Scope & Change Requests Tab */}
+      {activeTab === "scope-changes" && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">
+                Scope Drift Findings ({scopeDriftQuery.data?.length ?? 0})
+              </CardTitle>
+              <Link to="/app/scope-changes">
+                <Button size="sm" variant="outline">
+                  Manage Scope Intelligence
+                </Button>
+              </Link>
+            </CardHeader>
+            <CardContent>
+              <div className="divide-y divide-border">
+                {(scopeDriftQuery.data ?? []).slice(0, 8).map((f) => (
+                  <div key={f.id} className="py-2.5">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={f.severity} />
+                      <StatusBadge value={f.review_status} />
+                    </div>
+                    <p className="mt-1 text-sm font-medium">{f.title}</p>
+                  </div>
+                ))}
+                {(scopeDriftQuery.data ?? []).length === 0 && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No scope drift findings yet.
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">
+                Change Requests ({crQuery.data?.length ?? 0})
+              </CardTitle>
+              <Link to="/app/change-requests">
+                <Button size="sm" variant="outline">
+                  Manage Change Requests
+                </Button>
+              </Link>
+            </CardHeader>
+            <CardContent>
+              <div className="divide-y divide-border">
+                {(crQuery.data ?? []).slice(0, 8).map((cr) => (
+                  <div key={cr.id} className="py-2.5">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge value={cr.status} />
+                      <span className="text-xs text-muted-foreground">{cr.requester_name}</span>
+                    </div>
+                    <p className="mt-1 text-sm font-medium">{cr.title}</p>
+                  </div>
+                ))}
+                {(crQuery.data ?? []).length === 0 && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No change requests submitted yet.
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Risks Tab */}
       {activeTab === "risks" && (
-        <EmptyState
-          icon={AlertTriangle}
-          badge="Planned · Phase 2"
-          title="Delivery Risk Intelligence"
-          description="Continuously evaluates missing implementation evidence, stalled requirements, and deadline risks. No risk records exist because automated analysis is scheduled for Phase 2."
-        />
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base">
+                Project Risks ({risksQuery.data?.open_risks_count ?? 0} open)
+              </CardTitle>
+              <CardDescription>
+                Score: {risksQuery.data?.overall_risk_score ?? "Unassessed"}{" "}
+                {risksQuery.data?.risk_level ? `(${risksQuery.data.risk_level})` : ""}
+              </CardDescription>
+            </div>
+            <Link to="/app/risks">
+              <Button size="sm">Open Risk Intelligence</Button>
+            </Link>
+          </CardHeader>
+          <CardContent>
+            <div className="divide-y divide-border">
+              {(risksQuery.data?.risks ?? []).map((r) => (
+                <div key={r.id} className="py-3">
+                  <div className="flex items-center gap-2">
+                    <StatusBadge value={r.severity} />
+                    <StatusBadge value={r.status} />
+                  </div>
+                  <p className="mt-1 text-sm font-medium">{r.title}</p>
+                  {r.recommended_mitigation && (
+                    <p className="text-xs text-muted-foreground">{r.recommended_mitigation}</p>
+                  )}
+                </div>
+              ))}
+              {(risksQuery.data?.risks ?? []).length === 0 && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No risks recorded for this project yet.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       )}
 
-      {activeTab === "corrective-actions" && (
-        <EmptyState
-          icon={CheckSquare}
-          badge="Planned · Phase 2"
-          title="Controlled Corrective Actions & Approvals"
-          description="Generates recommended remediation steps and routes them through human approval before n8n automation executes notifications or ticket updates."
-        />
-      )}
+      {/* Integrations Tab */}
+      {activeTab === "integrations" && <ProjectConnectorsTab projectId={project.id} />}
 
-      {activeTab === "integrations" && (
-        <EmptyState
-          icon={GitBranch}
-          badge="Planned · Phase 2"
-          title="Project Connector Bindings"
-          description="Bind specific GitHub repositories, Jira projects, Slack channels, and Google Drive folders to this project in Phase 2."
-        />
-      )}
-
+      {/* Documents & Reports Tab */}
       {activeTab === "reports" && (
-        <EmptyState
-          icon={FileBarChart2}
-          badge="Planned · Phase 2"
-          title="Executive Delivery Reports"
-          description="Automated weekly scope, verification coverage, and delivery health digests will be generated here in Phase 2."
-        />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">
+                Project Documents ({docsQuery.data?.length ?? 0})
+              </CardTitle>
+              <Link to="/app/documents">
+                <Button size="sm" variant="outline">
+                  Open Document Library
+                </Button>
+              </Link>
+            </CardHeader>
+            <CardContent>
+              <div className="divide-y divide-border">
+                {(docsQuery.data ?? []).map((d) => (
+                  <div key={d.id} className="flex items-center justify-between py-2.5">
+                    <div>
+                      <p className="text-sm font-medium">{d.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatEnumLabel(d.document_type)} · v{d.current_version_number}
+                      </p>
+                    </div>
+                    <StatusBadge value={d.processing_status} />
+                  </div>
+                ))}
+                {(docsQuery.data ?? []).length === 0 && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No documents uploaded or synced for this project.
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">
+                Generated Reports ({reportsQuery.data?.length ?? 0})
+              </CardTitle>
+              <Link to="/app/reports">
+                <Button size="sm" variant="outline">
+                  Generate Report
+                </Button>
+              </Link>
+            </CardHeader>
+            <CardContent>
+              <div className="divide-y divide-border">
+                {(reportsQuery.data ?? []).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between py-2.5">
+                    <div>
+                      <p className="text-sm font-medium">{r.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatEnumLabel(r.report_type)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void governanceService.downloadReportPdf(
+                          r.id,
+                          `report_${r.report_type.toLowerCase()}.pdf`
+                        )
+                      }
+                    >
+                      PDF
+                    </Button>
+                  </div>
+                ))}
+                {(reportsQuery.data ?? []).length === 0 && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No reports generated for this project yet.
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* Modals */}
@@ -659,7 +967,6 @@ export function ProjectDetailPage() {
         isSubmitting={createReqMutation.isPending || updateReqMutation.isPending}
       />
 
-      {/* View Requirement Details Modal */}
       <Modal
         open={Boolean(viewingReq)}
         onClose={() => setViewingReq(null)}
@@ -674,6 +981,7 @@ export function ProjectDetailPage() {
           <div className="space-y-4 text-sm">
             <div className="flex flex-wrap gap-2">
               <StatusBadge value={viewingReq.current_status} />
+              <StatusBadge value={viewingReq.approval_status || "DRAFT"} />
               <StatusBadge value={viewingReq.priority} />
               {viewingReq.category && <Badge variant="outline">{viewingReq.category}</Badge>}
             </div>
@@ -700,7 +1008,6 @@ export function ProjectDetailPage() {
         )}
       </Modal>
 
-      {/* Delete Requirement Modal */}
       <Modal
         open={Boolean(deletingReq)}
         onClose={() => setDeletingReq(null)}

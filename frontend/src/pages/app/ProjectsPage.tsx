@@ -211,7 +211,7 @@ export function ProjectsPage() {
         <EmptyState
           icon={FolderKanban}
           title="Could not load projects"
-          description="There was a problem communicating with the DeliveryGuard API."
+          description="There was a problem communicating with the REQSORA API."
           action={<Button onClick={() => void refetch()}>Retry</Button>}
         />
       ) : !data || data.items.length === 0 ? (

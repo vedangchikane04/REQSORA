@@ -1,0 +1,271 @@
+{
+  "name": "WF-12 Central Error Monitoring",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "9169fd07-eb46-4817-92a7-58b39f0c433b",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "notes": "Set this workflow as the Error Workflow of WF-01 to WF-11 (workflow settings). Errors are stored in REQSORA via POST /api/internal/n8n/errors; no SMTP, Slack or Teams is used."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "api_base_url",
+              "value": "https://REPLACE_WITH_REQSORA_API_BASE_URL",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "workflow_id",
+              "value": "={{ $json.workflow.id }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "workflow_name",
+              "value": "={{ $json.workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "execution_id",
+              "value": "={{ String($json.execution.id) }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "failed_node",
+              "value": "={{ $json.execution.lastNodeExecuted || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "mode",
+              "value": "={{ $json.execution.mode || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "error_message",
+              "value": "={{ $json.execution.error ? $json.execution.error.message : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "is_self",
+              "value": "={{ String($json.workflow.name || '').startsWith('WF-12') || String($json.workflow.name || '').startsWith('SUB - Error Reporting') }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d224938f-323f-4c67-82c6-3d4a2a4dd829",
+      "name": "Prepare Error Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        224,
+        0
+      ],
+      "notes": "SETUP REQUIRED: replace api_base_url. Only message text is read from the error; stack, input data and document content are ignored, and the message is sanitized again in SUB - Error Reporting."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.is_self }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "22723f4a-2d04-46ef-a188-94e1b8a97e68",
+      "name": "Not Own Error",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QtMX2Z5Ixq8D1bGN",
+          "cachedResultName": "SUB - Error Reporting"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "value": {
+            "api_base_url": "={{ $json.api_base_url }}",
+            "workflow_id": "={{ $json.workflow_id }}",
+            "workflow_name": "={{ $json.workflow_name }}",
+            "execution_id": "={{ $json.execution_id }}",
+            "failed_node": "={{ $json.failed_node }}",
+            "mode": "={{ $json.mode }}",
+            "error_message": "={{ $json.error_message }}"
+          },
+          "schema": [
+            {
+              "id": "api_base_url",
+              "displayName": "api_base_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_id",
+              "displayName": "workflow_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "failed_node",
+              "displayName": "failed_node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "fb381eb5-b1fc-4916-907a-07c3ce0e26ce",
+      "name": "Error Reporting",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        672,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "Sanitizes the error and reports it to REQSORA. Loop guard: errors raised by this workflow or the reporting sub-workflow are ignored above."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Error Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Error Context": {
+      "main": [
+        [
+          {
+            "node": "Not Own Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not Own Error": {
+      "main": [
+        [
+          {
+            "node": "Error Reporting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "57a7e47b-71a2-41a7-9550-9773a034a8e1",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "9UNd7nKRpsYD86ER",
+  "tags": []
+}

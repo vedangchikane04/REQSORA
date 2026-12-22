@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.permissions import OrgRole
+from app.models.organization import OrganizationMember
 from app.models.user import User
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.user_repository import UserRepository
@@ -13,6 +14,7 @@ from app.schemas.organization import (
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberResponse,
+    OrganizationMemberRoleUpdate,
     OrganizationResponse,
     OrganizationUpdate,
 )
@@ -179,7 +181,7 @@ class OrganizationService:
         if target_user is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="No registered DeliveryGuard user found with that email address.",
+                detail="No registered REQSORA user found with that email address.",
             )
 
         existing = self.org_repo.get_membership(organization_id, target_user.id)
@@ -215,3 +217,84 @@ class OrganizationService:
             role=member.role,
             created_at=member.created_at,
         )
+
+    def update_member_role(
+        self,
+        organization_id: UUID,
+        member_id: UUID,
+        actor: User,
+        payload: OrganizationMemberRoleUpdate,
+    ) -> OrganizationMemberResponse:
+        members = self.org_repo.list_members(organization_id)
+        target: OrganizationMember | None = next((m for m in members if m.id == member_id), None)
+        if target is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Organization member not found.",
+            )
+        if target.role == OrgRole.OWNER.value and payload.role != OrgRole.OWNER:
+            owner_count = sum(1 for m in members if m.role == OrgRole.OWNER.value)
+            if owner_count <= 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot demote the last organization owner.",
+                )
+        prev_role = target.role
+        target.role = payload.role.value
+        self.audit_service.record_event(
+            organization_id=organization_id,
+            actor_type="USER",
+            actor_id=actor.id,
+            action="ORGANIZATION_MEMBER_ROLE_UPDATED",
+            entity_type="ORGANIZATION_MEMBER",
+            entity_id=target.id,
+            metadata={
+                "member_email": target.user.email,
+                "previous_role": prev_role,
+                "new_role": target.role,
+            },
+        )
+        self.db.commit()
+        self.db.refresh(target)
+        return OrganizationMemberResponse(
+            id=target.id,
+            organization_id=target.organization_id,
+            user_id=target.user_id,
+            email=target.user.email,
+            full_name=target.user.full_name,
+            role=target.role,
+            created_at=target.created_at,
+        )
+
+    def remove_member(
+        self,
+        organization_id: UUID,
+        member_id: UUID,
+        actor: User,
+    ) -> None:
+        members = self.org_repo.list_members(organization_id)
+        target: OrganizationMember | None = next((m for m in members if m.id == member_id), None)
+        if target is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Organization member not found.",
+            )
+        if target.role == OrgRole.OWNER.value:
+            owner_count = sum(1 for m in members if m.role == OrgRole.OWNER.value)
+            if owner_count <= 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot remove the last organization owner.",
+                )
+        email = target.user.email
+        self.db.delete(target)
+        self.audit_service.record_event(
+            organization_id=organization_id,
+            actor_type="USER",
+            actor_id=actor.id,
+            action="ORGANIZATION_MEMBER_REMOVED",
+            entity_type="ORGANIZATION_MEMBER",
+            entity_id=member_id,
+            metadata={"member_email": email},
+        )
+        self.db.commit()

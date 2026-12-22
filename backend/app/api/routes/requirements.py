@@ -13,7 +13,12 @@ from app.core.database import get_db
 from app.models.project import ProjectPriority
 from app.models.requirement import RequirementStatus
 from app.schemas.common import MessageResponse, PaginatedResponse
-from app.schemas.requirement import RequirementCreate, RequirementResponse, RequirementUpdate
+from app.schemas.requirement import (
+    RequirementApprovalDecisionRequest,
+    RequirementCreate,
+    RequirementResponse,
+    RequirementUpdate,
+)
 from app.services.requirement_service import RequirementService
 
 router = APIRouter(tags=["Requirements"])
@@ -89,3 +94,27 @@ def delete_requirement(
 ) -> MessageResponse:
     RequirementService(db).delete_requirement(ctx.requirement, ctx.user)
     return MessageResponse(message="Requirement deleted successfully.")
+
+
+@router.post("/requirements/{requirement_id}/approve", response_model=RequirementResponse)
+def approve_requirement(
+    requirement_id: UUID,
+    payload: RequirementApprovalDecisionRequest | None = None,
+    ctx: RequirementContext = Depends(require_requirement_permission("requirement:approve")),
+    db: Session = Depends(get_db),
+) -> RequirementResponse:
+    return RequirementService(db).decide_approval(
+        ctx.requirement, ctx.user, approve=True, payload=payload
+    )
+
+
+@router.post("/requirements/{requirement_id}/reject", response_model=RequirementResponse)
+def reject_requirement(
+    requirement_id: UUID,
+    payload: RequirementApprovalDecisionRequest | None = None,
+    ctx: RequirementContext = Depends(require_requirement_permission("requirement:approve")),
+    db: Session = Depends(get_db),
+) -> RequirementResponse:
+    return RequirementService(db).decide_approval(
+        ctx.requirement, ctx.user, approve=False, payload=payload
+    )

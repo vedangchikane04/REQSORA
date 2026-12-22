@@ -17,7 +17,7 @@ def configure_logging() -> logging.Logger:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)
 
-    root_logger = logging.getLogger("deliveryguard")
+    root_logger = logging.getLogger("reqsora")
     root_logger.setLevel(level)
     if not root_logger.handlers:
         root_logger.addHandler(handler)

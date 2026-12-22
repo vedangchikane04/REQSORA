@@ -29,4 +29,12 @@ export const authService = {
     const { data } = await apiClient.get<CurrentUserResponse>("/auth/me");
     return data;
   },
+  updateProfile: async (payload: {
+    full_name?: string;
+    current_password?: string;
+    new_password?: string;
+  }): Promise<CurrentUserResponse> => {
+    const { data } = await apiClient.patch<CurrentUserResponse>("/auth/me", payload);
+    return data;
+  },
 };

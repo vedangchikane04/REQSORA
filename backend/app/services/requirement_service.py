@@ -3,12 +3,19 @@ import math
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.models.intelligence import Approval
+from app.models.mixins import utcnow
 from app.models.project import Project
-from app.models.requirement import ProjectRequirement
+from app.models.requirement import ProjectRequirement, RequirementApprovalStatus
 from app.models.user import User
 from app.repositories.requirement_repository import RequirementRepository
 from app.schemas.common import PaginatedResponse
-from app.schemas.requirement import RequirementCreate, RequirementResponse, RequirementUpdate
+from app.schemas.requirement import (
+    RequirementApprovalDecisionRequest,
+    RequirementCreate,
+    RequirementResponse,
+    RequirementUpdate,
+)
 from app.services.audit_service import AuditService
 
 
@@ -167,3 +174,52 @@ class RequirementService:
             metadata={"requirement_code": req_code, "title": req_title},
         )
         self.db.commit()
+
+    def decide_approval(
+        self,
+        requirement: ProjectRequirement,
+        actor: User,
+        *,
+        approve: bool,
+        payload: RequirementApprovalDecisionRequest | None = None,
+    ) -> RequirementResponse:
+        now = utcnow()
+        new_status = (
+            RequirementApprovalStatus.APPROVED.value
+            if approve
+            else RequirementApprovalStatus.REJECTED.value
+        )
+        requirement.approval_status = new_status
+        requirement.approved_by = actor.id
+        requirement.approved_at = now
+
+        approval = Approval(
+            organization_id=requirement.organization_id,
+            project_id=requirement.project_id,
+            requirement_id=requirement.id,
+            approval_type="REQUIREMENT",
+            title=f"Requirement {requirement.requirement_code}: {requirement.title}",
+            requested_by=actor.id,
+            approver_id=actor.id,
+            status=new_status,
+            decision_notes=payload.decision_notes if payload else None,
+            decided_at=now,
+        )
+        self.db.add(approval)
+        self.audit_service.record_event(
+            organization_id=requirement.organization_id,
+            project_id=requirement.project_id,
+            actor_type="USER",
+            actor_id=actor.id,
+            action="REQUIREMENT_APPROVED" if approve else "REQUIREMENT_REJECTED",
+            entity_type="REQUIREMENT",
+            entity_id=requirement.id,
+            metadata={
+                "requirement_code": requirement.requirement_code,
+                "approval_status": new_status,
+                "decision_notes": payload.decision_notes if payload else None,
+            },
+        )
+        self.db.commit()
+        self.db.refresh(requirement)
+        return RequirementResponse.model_validate(requirement)

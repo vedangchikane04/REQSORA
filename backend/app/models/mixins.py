@@ -10,6 +10,13 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def ensure_utc(dt: datetime | None) -> datetime | None:
+    """Normalize naive datetimes (such as SQLite test values) and aware datetimes to UTC."""
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 # Uses PostgreSQL JSONB in production and standard JSON when running SQLite in isolated tests
 JSONBType = JSONB().with_variant(JSON(), "sqlite")
 

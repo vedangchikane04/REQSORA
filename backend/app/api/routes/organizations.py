@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import OrganizationContext, get_current_user, require_org_permission
 from app.core.database import get_db
 from app.models.user import User
+from app.schemas.common import MessageResponse
 from app.schemas.organization import (
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberResponse,
+    OrganizationMemberRoleUpdate,
     OrganizationResponse,
     OrganizationUpdate,
 )
@@ -77,3 +79,33 @@ def add_organization_member(
     db: Session = Depends(get_db),
 ) -> OrganizationMemberResponse:
     return OrganizationService(db).add_member(organization_id, ctx.user, payload)
+
+
+@router.patch(
+    "/{organization_id}/members/{member_id}",
+    response_model=OrganizationMemberResponse,
+)
+def update_organization_member_role(
+    organization_id: UUID,
+    member_id: UUID,
+    payload: OrganizationMemberRoleUpdate,
+    ctx: OrganizationContext = Depends(require_org_permission("org:manage_members")),
+    db: Session = Depends(get_db),
+) -> OrganizationMemberResponse:
+    return OrganizationService(db).update_member_role(
+        organization_id, member_id, ctx.user, payload
+    )
+
+
+@router.delete(
+    "/{organization_id}/members/{member_id}",
+    response_model=MessageResponse,
+)
+def remove_organization_member(
+    organization_id: UUID,
+    member_id: UUID,
+    ctx: OrganizationContext = Depends(require_org_permission("org:manage_members")),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    OrganizationService(db).remove_member(organization_id, member_id, ctx.user)
+    return MessageResponse(message="Organization member removed.")

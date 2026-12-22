@@ -1,0 +1,1470 @@
+{
+  "name": "WF-09 Notification Router",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "api_base_url"
+            },
+            {
+              "name": "tenant_id"
+            },
+            {
+              "name": "project_id"
+            },
+            {
+              "name": "event_id"
+            },
+            {
+              "name": "notification_type"
+            },
+            {
+              "name": "severity"
+            },
+            {
+              "name": "subject"
+            },
+            {
+              "name": "message"
+            },
+            {
+              "name": "requested_channels",
+              "type": "any"
+            },
+            {
+              "name": "recipient_ids",
+              "type": "any"
+            },
+            {
+              "name": "roles",
+              "type": "any"
+            },
+            {
+              "name": "dedupe_key"
+            }
+          ]
+        }
+      },
+      "id": "bebbce9b-c3ec-4aff-bd53-d47fa21c3a4e",
+      "name": "Router Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const i = $input.first().json;\nconst errors = [];\nconst asList = (v) => Array.isArray(v) ? v : String(v || '').split(',');\nconst channels = asList(i.requested_channels).map(c => String(c).trim().toLowerCase()).filter(Boolean);\nconst recipients = asList(i.recipient_ids).map(r => String(r).trim()).filter(Boolean);\nconst roles = asList(i.roles).map(r => String(r).trim()).filter(Boolean);\nconst valid = ['email', 'slack', 'teams', 'in_app'];\nfor (const f of ['tenant_id', 'project_id', 'event_id', 'notification_type', 'subject', 'message', 'dedupe_key']) {\n  if (typeof i[f] !== 'string' || i[f].trim() === '') errors.push('missing:' + f);\n}\nif (channels.length === 0) errors.push('missing:requested_channels');\nif (channels.some(c => !valid.includes(c))) errors.push('invalid:requested_channels');\nif (recipients.length === 0 && roles.length === 0) errors.push('missing:recipient_ids_or_roles');\nif (String(i.message || '').length > 4000) errors.push('too_long:message');\nif (!/^https:\\/\\//i.test(String(i.api_base_url || ''))) errors.push('config:api_base_url_must_be_https');\nconst request = {\n  api_base_url: String(i.api_base_url || '').replace(/\\/+$/, ''),\n  tenant_id: i.tenant_id, project_id: i.project_id, event_id: i.event_id,\n  notification_type: i.notification_type,\n  severity: i.severity ? String(i.severity) : '',\n  subject: String(i.subject || '').slice(0, 200), message: String(i.message || '').slice(0, 4000),\n  requested_channels: Array.from(new Set(channels)), recipient_ids: Array.from(new Set(recipients)), roles: Array.from(new Set(roles)),\n  dedupe_key: i.dedupe_key,\n};\nreturn [{ json: { valid: errors.length === 0, errors, request } }];"
+      },
+      "id": "feb280cc-12dd-4789-8fe2-82295caee075",
+      "name": "Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        800
+      ],
+      "notes": "Validates the request. recipient_ids and roles are only CANDIDATES: REQSORA authorize-recipients decides who may receive. severity is passed through unchanged; contract 3.16 severities are INFO|WARNING|HIGH|CRITICAL (upper-cased here; omitted when empty)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "07b50aed-0d6c-4af1-b91b-8f4009071c27",
+      "name": "Is Request Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        496,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dc1",
+              "name": "from_email",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "dc2",
+              "name": "slack_channel_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "dc3",
+              "name": "teams_chat_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "e01c9ef7-be1e-40f1-92f1-b103630e418b",
+      "name": "Delivery Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        720,
+        704
+      ],
+      "notes": "SETUP: provider destinations. The contract defines no per-user Slack/Teams identity and no documented settings fields for them, so Slack and Teams go to one shared channel/chat configured here, and email uses this sender. A channel with an empty value is reported not_configured and never attempted."
+    },
+    {
+      "parameters": {
+        "jsCode": "const first = $input.first().json;\nconst req = first.request;\nconst out = [];\nfor (const ch of req.requested_channels) {\n  let status = 'ready', reason = '';\n  if (ch === 'email' && !first.from_email) { status = 'not_configured'; reason = 'missing_from_email'; }\n  else if (ch === 'slack' && !first.slack_channel_id) { status = 'not_configured'; reason = 'missing_slack_channel'; }\n  else if (ch === 'teams') { status = 'not_configured'; reason = 'teams_not_a_contract_channel'; }\n  out.push({ json: {\n    api_base_url: req.api_base_url, tenant_id: req.tenant_id, project_id: req.project_id, event_id: req.event_id,\n    notification_type: req.notification_type, severity: req.severity, subject: req.subject, message: req.message,\n    dedupe_key: req.dedupe_key, channel: ch, recipient_ids: req.recipient_ids, roles: req.roles,\n    from_email: first.from_email || '', slack_channel_id: first.slack_channel_id || '', teams_chat_id: first.teams_chat_id || '',\n    plan_status: status, plan_reason: reason,\n  } });\n}\nreturn out;"
+      },
+      "id": "36058adb-45df-480e-9bc2-39638fd13dd6",
+      "name": "Build Channel Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        576
+      ],
+      "notes": "One item per requested channel. not_configured when the provider destination in Delivery Config is empty."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/notifications/authorize-recipients",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $json.tenant_id, project_id: $json.project_id, event_type: $json.notification_type, channel: $json.channel.toUpperCase() }, ($json.severity ? { severity: String($json.severity).toUpperCase() } : {}), $json.recipient_ids.length ? { candidate_user_ids: $json.recipient_ids } : {}, $json.roles.length ? { roles: $json.roles } : {}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "e5df1fea-ca42-40f1-8b1a-62e34a6574db",
+      "name": "Authorize Recipients",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1168,
+        704
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "jsCode": "const plans = $('Build Channel Plan').all().map(i => i.json);\nconst out = [];\n$input.all().forEach((it, idx) => {\n  const pi = it.pairedItem;\n  const k = (pi && typeof pi.item === 'number') ? pi.item : (Array.isArray(pi) && pi[0] ? pi[0].item : idx);\n  const plan = plans[k];\n  if (!plan) return;\n  const mk = (extra) => out.push({ json: Object.assign({}, plan, extra) });\n  if (plan.plan_status !== 'ready') { mk({ user_id: '', recipient_email: '' }); return; }\n  const r = it.json;\n  if (!r || r.error || !Array.isArray(r.authorized)) { mk({ plan_status: 'failed', plan_reason: 'recipient_authorization_unavailable', user_id: '', recipient_email: '' }); return; }\n  if (r.authorized.length === 0) { mk({ plan_status: 'skipped', plan_reason: 'no_authorized_recipients', user_id: '', recipient_email: '' }); return; }\n  for (const a of r.authorized) {\n    // Verified against RecipientAuthorizeResponse.authorized[]: { user_id, email, full_name, role }.\n    const uid = typeof a === 'string' ? a : (a && a.user_id ? String(a.user_id) : '');\n    const email = (a && typeof a === 'object' && a.email) ? String(a.email) : '';\n    if (!uid) { mk({ plan_status: 'failed', plan_reason: 'authorized_entry_missing_user_id', user_id: '', recipient_email: '' }); continue; }\n    if (plan.channel === 'email' && !email) { mk({ plan_status: 'skipped', plan_reason: 'authorized_entry_has_no_email', user_id: uid, recipient_email: '' }); continue; }\n    mk({ user_id: uid, recipient_email: email });\n  }\n});\nreturn out;"
+      },
+      "id": "90ea253f-e4e7-4418-8274-3d5d21c850e8",
+      "name": "Expand Recipients",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1392,
+        800
+      ],
+      "notes": "Fans out to one item per authorized user per channel. Items that cannot be attempted keep plan_status skipped/failed/not_configured with a reason."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.plan_status === 'ready' && !!$json.user_id }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "086294bc-9e13-4e52-8072-044c8938eea9",
+      "name": "Ready To Send",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1840,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/notifications/deliveries/reserve",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $json.tenant_id, project_id: $json.project_id, user_id: $json.user_id, channel: $json.channel.toUpperCase(), event_type: $json.notification_type, idempotency_key: $json.dedupe_key + ':' + $json.channel + ':' + $json.user_id, source_workflow: 'WF-09 Notification Router', metadata: { event_id: $json.event_id } }, ($json.severity ? { severity: String($json.severity).toUpperCase() } : {})) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "5e459281-2a11-4e59-bc9d-c655b39c1811",
+      "name": "Reserve Delivery (Dedupe)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1840,
+        480
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ Object.assign({}, $('Ready To Send').item.json, { delivery_id: $json.delivery_id || '', reserved: $json.reserved === true, duplicate: $json.duplicate === true, authorized: $json.authorized, reserve_reason: $json.reason || '', reserve_status: $json.status || '', reserve_error: !!$json.error }) }}",
+        "options": {}
+      },
+      "id": "ba1e8e25-8d95-4b5b-997c-0fbd69dc6c34",
+      "name": "Restore Delivery Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2288,
+        288
+      ],
+      "notes": "Restores the plan item and adds the documented reservation response fields."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reserved === true && $json.authorized !== false && !!$json.delivery_id }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "09e95db6-f4d1-4c3d-be5d-bd64b48c6ec7",
+      "name": "Is Reserved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2512,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "email"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "slack"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "slack"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "teams"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "teams"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "in_app"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "in_app"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ddd77a8b-4cdc-4a75-8f67-bcb1f10ca584",
+      "name": "Route by Channel",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2736,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.from_email }}",
+        "toEmail": "={{ $json.recipient_email }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "5cf821e4-5239-4d58-a764-98f96e72e785",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2960,
+        0
+      ],
+      "webhookId": "1eebe8ae-0e9a-418e-a0fc-8ae463b34026",
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Configure SMTP credential in n8n Cloud and set `from_email` in Delivery Config."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Resu0",
+              "name": "channel",
+              "value": "email",
+              "type": "string"
+            },
+            {
+              "id": "Resu1",
+              "name": "user_id",
+              "value": "={{ $('Restore Delivery Context').item.json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu2",
+              "name": "delivery_id",
+              "value": "={{ $('Restore Delivery Context').item.json.delivery_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu3",
+              "name": "status",
+              "value": "={{ (!$json.error && $json.messageId) ? 'sent' : 'failed' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu4",
+              "name": "reason",
+              "value": "={{ $json.error ? 'provider_error' : ($json.messageId ? '' : 'no_provider_confirmation') }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu5",
+              "name": "provider_response_id",
+              "value": "={{ $json.messageId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu6",
+              "name": "notification_id",
+              "value": "={{ \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu7",
+              "name": "needs_complete",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "358a74ff-b118-46db-9b8e-a95d5f96d659",
+      "name": "Result: Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3184,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.slack_channel_id }}"
+        },
+        "text": "=*{{ $json.subject }}*\n{{ $json.message }}\n_REQSORA recipient: {{ $json.user_id }}_",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "bf719770-1b85-4c4f-8544-137f033ae798",
+      "name": "Send Slack Message",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2960,
+        192
+      ],
+      "webhookId": "2320c76c-6f70-4c06-aa39-ba589546cfbc",
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Configure Slack OAuth2 credential in n8n Cloud and set `slack_channel_id` in Delivery Config."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Resu0",
+              "name": "channel",
+              "value": "slack",
+              "type": "string"
+            },
+            {
+              "id": "Resu1",
+              "name": "user_id",
+              "value": "={{ $('Restore Delivery Context').item.json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu2",
+              "name": "delivery_id",
+              "value": "={{ $('Restore Delivery Context').item.json.delivery_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu3",
+              "name": "status",
+              "value": "={{ (!$json.error && $json.ok === true) ? 'sent' : 'failed' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu4",
+              "name": "reason",
+              "value": "={{ $json.error ? 'provider_error' : ($json.ok === true ? '' : 'no_provider_confirmation') }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu5",
+              "name": "provider_response_id",
+              "value": "={{ $json.message_timestamp || $json.ts || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu6",
+              "name": "notification_id",
+              "value": "={{ \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu7",
+              "name": "needs_complete",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d6946f0c-dccd-4ebb-a3ab-1b553dd8f89e",
+      "name": "Result: Slack",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3184,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chatMessage",
+        "chatId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.teams_chat_id }}"
+        },
+        "message": "={{ $json.subject }}\n{{ $json.message }}\nREQSORA recipient: {{ $json.user_id }}",
+        "options": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "a1094f1a-8581-44e3-8ca2-60fef145524c",
+      "name": "Send Teams Message",
+      "type": "n8n-nodes-base.microsoftTeams",
+      "typeVersion": 2,
+      "position": [
+        2960,
+        384
+      ],
+      "webhookId": "0ecec3f4-7f50-4ce1-b99e-dbe543a20c79",
+      "onError": "continueRegularOutput",
+      "notes": "NOTE: Microsoft Teams is NOT a backend contract notification channel (IN_APP, EMAIL, SLACK, WEBHOOK only) and is skipped cleanly by Build Channel Plan."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Resu0",
+              "name": "channel",
+              "value": "teams",
+              "type": "string"
+            },
+            {
+              "id": "Resu1",
+              "name": "user_id",
+              "value": "={{ $('Restore Delivery Context').item.json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu2",
+              "name": "delivery_id",
+              "value": "={{ $('Restore Delivery Context').item.json.delivery_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu3",
+              "name": "status",
+              "value": "={{ (!$json.error && $json.id) ? 'sent' : 'failed' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu4",
+              "name": "reason",
+              "value": "={{ $json.error ? 'provider_error' : ($json.id ? '' : 'no_provider_confirmation') }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu5",
+              "name": "provider_response_id",
+              "value": "={{ $json.id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu6",
+              "name": "notification_id",
+              "value": "={{ \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu7",
+              "name": "needs_complete",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "51af0c0b-740d-44ed-817b-32343df37776",
+      "name": "Result: Teams",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3184,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/notifications/in-app",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $json.tenant_id, project_id: $json.project_id, user_id: $json.user_id, event_type: $json.notification_type, title: $json.subject, message: $json.message, dedup_key: $json.dedupe_key + ':' + $json.user_id, source_workflow: 'WF-09 Notification Router' }, ($json.severity ? { severity: String($json.severity).toUpperCase() } : {})) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "076baa7b-0a3e-4557-bdb2-7cbec6d7bd4e",
+      "name": "Create In-App Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2960,
+        576
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Resu0",
+              "name": "channel",
+              "value": "in_app",
+              "type": "string"
+            },
+            {
+              "id": "Resu1",
+              "name": "user_id",
+              "value": "={{ $('Restore Delivery Context').item.json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu2",
+              "name": "delivery_id",
+              "value": "={{ $('Restore Delivery Context').item.json.delivery_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu3",
+              "name": "status",
+              "value": "={{ (!$json.error && $json.created === true) ? 'sent' : (($json.duplicate === true || $json.skipped_reason) ? 'skipped' : 'failed') }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu4",
+              "name": "reason",
+              "value": "={{ $json.error ? 'provider_error' : ($json.created === true ? '' : ($json.duplicate === true ? 'duplicate_notification' : ($json.skipped_reason || 'no_backend_confirmation'))) }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu5",
+              "name": "provider_response_id",
+              "value": "={{ $json.notification_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu6",
+              "name": "notification_id",
+              "value": "={{ $json.notification_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu7",
+              "name": "needs_complete",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81fff79c-453c-4649-8776-ce043e298489",
+      "name": "Result: In-App",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3184,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Resu0",
+              "name": "channel",
+              "value": "={{ $json.channel }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu1",
+              "name": "user_id",
+              "value": "={{ $json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu2",
+              "name": "delivery_id",
+              "value": "={{ $json.delivery_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu3",
+              "name": "status",
+              "value": "={{ $json.duplicate ? 'skipped' : ($json.reserve_error ? 'failed' : 'skipped') }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu4",
+              "name": "reason",
+              "value": "={{ $json.duplicate ? 'duplicate_delivery' : ($json.reserve_error ? 'reservation_unavailable' : ($json.authorized === false ? 'not_authorized_or_muted' : ($json.reserve_reason || 'not_reserved'))) }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu5",
+              "name": "provider_response_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "Resu6",
+              "name": "notification_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b4d162d5-897a-46f8-9769-a112e6797017",
+      "name": "Result: Not Reserved",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3184,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Resu0",
+              "name": "channel",
+              "value": "={{ $json.channel }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu1",
+              "name": "user_id",
+              "value": "={{ $json.user_id }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu2",
+              "name": "delivery_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "Resu3",
+              "name": "status",
+              "value": "={{ $json.plan_status === 'ready' ? 'skipped' : $json.plan_status }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu4",
+              "name": "reason",
+              "value": "={{ $json.plan_reason || 'not_attempted' }}",
+              "type": "string"
+            },
+            {
+              "id": "Resu5",
+              "name": "provider_response_id",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "Resu6",
+              "name": "notification_id",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "716969c9-29f6-4b61-bbc2-e3493eee2893",
+      "name": "Result: Not Attempted",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2960,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Retu0",
+              "name": "overall_status",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "Retu1",
+              "name": "results",
+              "value": "={{ [] }}",
+              "type": "array"
+            },
+            {
+              "id": "Retu2",
+              "name": "partial_success",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "Retu3",
+              "name": "errors",
+              "value": "={{ $json.errors }}",
+              "type": "array"
+            },
+            {
+              "id": "Retu4",
+              "name": "history_recorded",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "65dd84e8-8bfc-4aca-988f-a2cd0e9b0682",
+      "name": "Return Validation Failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        912,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "numberInputs": 6
+      },
+      "id": "8528a2f8-6aa3-466a-9d1b-123f7f3d09f1",
+      "name": "Collect Channel Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        3408,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.needs_complete === true && !!$json.delivery_id }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7b31b1a7-9550-4037-81db-eef2908d727b",
+      "name": "Needs Completion",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3632,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Validate Request').first().json.request.api_base_url }}/api/internal/n8n/notifications/deliveries/{{ encodeURIComponent($json.delivery_id) }}/complete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ Object.assign({ organization_id: $('Validate Request').first().json.request.tenant_id, status: $json.status === 'sent' ? 'SENT' : ($json.status === 'skipped' ? 'SKIPPED' : 'FAILED'), metadata: { event_id: $('Validate Request').first().json.request.event_id, user_id: $json.user_id, channel: $json.channel } }, $json.provider_response_id && $json.channel !== 'in_app' ? { provider_message_id: $json.provider_response_id } : {}, $json.notification_id ? { notification_id: $json.notification_id } : {}, $json.status === 'failed' ? { error_message: $json.reason } : {}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "08150abc-8766-47e3-ad6c-f0997a255797",
+      "name": "Complete Delivery in REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3856,
+        416
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ Object.assign({}, $('Needs Completion').item.json, { history_recorded: !$json.error }) }}",
+        "options": {}
+      },
+      "id": "828c1819-b229-4f12-b2b1-c22aaa8cac54",
+      "name": "Completion Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        4080,
+        416
+      ],
+      "notes": "history_recorded is true only when the complete call did not error."
+    },
+    {
+      "parameters": {},
+      "id": "3dcb912d-bbcf-4647-a224-88fd4c6114fe",
+      "name": "Merge Completion",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        4304,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Validate Request').first().json.request;\nconst results = $input.all().map(i => i.json).filter(r => r && r.channel).map(r => ({ channel: r.channel, user_id: r.user_id || '', delivery_id: r.delivery_id || '', status: r.status, reason: r.reason || '', provider_response_id: r.provider_response_id || '', notification_id: r.notification_id || '', history_recorded: r.needs_complete === true ? r.history_recorded === true : null }));\nconst n = (s) => results.filter(r => r.status === s).length;\nconst sent = n('sent'), failed = n('failed') + n('not_configured');\nlet overall = 'skipped';\nif (results.length === 0) overall = 'failed';\nelse if (sent > 0 && failed > 0) overall = 'partial';\nelse if (sent > 0) overall = 'sent';\nelse if (failed > 0) overall = 'failed';\nconst historyFailures = results.filter(r => r.history_recorded === false).length;\nreturn [{ json: { tenant_id: req.tenant_id, project_id: req.project_id, event_id: req.event_id, notification_type: req.notification_type, overall_status: overall, partial_success: sent > 0 && failed > 0, history_failures: historyFailures, results } }];"
+      },
+      "id": "b06173f7-e39a-49bf-9709-88862465d1fa",
+      "name": "Aggregate Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4528,
+        480
+      ],
+      "notes": "overall_status: sent | partial | failed | skipped across all user and channel deliveries."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "Retu0",
+              "name": "overall_status",
+              "value": "={{ $json.overall_status }}",
+              "type": "string"
+            },
+            {
+              "id": "Retu1",
+              "name": "partial_success",
+              "value": "={{ $json.partial_success }}",
+              "type": "boolean"
+            },
+            {
+              "id": "Retu2",
+              "name": "results",
+              "value": "={{ $json.results }}",
+              "type": "array"
+            },
+            {
+              "id": "Retu3",
+              "name": "errors",
+              "value": "={{ [] }}",
+              "type": "array"
+            },
+            {
+              "id": "Retu4",
+              "name": "history_recorded",
+              "value": "={{ $json.history_failures === 0 }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "79290663-3709-44c5-9b24-2773f87c1e5d",
+      "name": "Return Router Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        4976,
+        480
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Router Input": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Is Request Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Request Valid": {
+      "main": [
+        [
+          {
+            "node": "Delivery Config",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Validation Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery Config": {
+      "main": [
+        [
+          {
+            "node": "Build Channel Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Channel Plan": {
+      "main": [
+        [
+          {
+            "node": "Authorize Recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorize Recipients": {
+      "main": [
+        [
+          {
+            "node": "Expand Recipients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Recipients": {
+      "main": [
+        [
+          {
+            "node": "Ready To Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready To Send": {
+      "main": [
+        [
+          {
+            "node": "Reserve Delivery (Dedupe)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result: Not Attempted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reserve Delivery (Dedupe)": {
+      "main": [
+        [
+          {
+            "node": "Restore Delivery Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Delivery Context": {
+      "main": [
+        [
+          {
+            "node": "Is Reserved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Reserved": {
+      "main": [
+        [
+          {
+            "node": "Route by Channel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result: Not Reserved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Channel": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Teams Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create In-App Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Result: Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result: Email": {
+      "main": [
+        [
+          {
+            "node": "Collect Channel Results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Send Slack Message": {
+      "main": [
+        [
+          {
+            "node": "Result: Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result: Slack": {
+      "main": [
+        [
+          {
+            "node": "Collect Channel Results",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Send Teams Message": {
+      "main": [
+        [
+          {
+            "node": "Result: Teams",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result: Teams": {
+      "main": [
+        [
+          {
+            "node": "Collect Channel Results",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Create In-App Notification": {
+      "main": [
+        [
+          {
+            "node": "Result: In-App",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result: In-App": {
+      "main": [
+        [
+          {
+            "node": "Collect Channel Results",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "Result: Not Reserved": {
+      "main": [
+        [
+          {
+            "node": "Collect Channel Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Result: Not Attempted": {
+      "main": [
+        [
+          {
+            "node": "Collect Channel Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Channel Results": {
+      "main": [
+        [
+          {
+            "node": "Needs Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Completion": {
+      "main": [
+        [
+          {
+            "node": "Complete Delivery in REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Merge Completion",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Complete Delivery in REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Completion Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Completion Result": {
+      "main": [
+        [
+          {
+            "node": "Merge Completion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Completion": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Results": {
+      "main": [
+        [
+          {
+            "node": "Return Router Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "5714bbc9-61c3-467a-8820-af367abeb6e4",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "Xoha9QGwXOLEhAcG",
+  "tags": []
+}

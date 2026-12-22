@@ -33,6 +33,10 @@ class OrganizationMemberCreate(BaseModel):
     role: OrgRole = OrgRole.MEMBER
 
 
+class OrganizationMemberRoleUpdate(BaseModel):
+    role: OrgRole
+
+
 class OrganizationMemberResponse(BaseModel):
     id: UUID
     organization_id: UUID

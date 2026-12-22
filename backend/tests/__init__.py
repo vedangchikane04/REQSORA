@@ -1,1 +1,1 @@
-"""Pytest test suite for DeliveryGuard backend."""
+"""Pytest test suite for REQSORA backend."""

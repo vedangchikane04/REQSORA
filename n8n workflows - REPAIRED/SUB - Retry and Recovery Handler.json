@@ -1,0 +1,266 @@
+{
+  "name": "SUB - Retry and Recovery Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "api_base_url"
+            },
+            {
+              "name": "item",
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "id": "77271394-f18d-4820-ba00-7335e4465049",
+      "name": "Retry Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const i = $input.first().json;\nconst it = i.item || {};\nconst ok = !!(it.event_id && it.attempt_id && it.organization_id);\nreturn [{ json: { api_base_url: i.api_base_url, event_id: it.event_id || '', attempt_id: it.attempt_id || '', organization_id: it.organization_id || '', project_id: it.project_id || '', event_type: it.event_type || '', valid: ok, reason: ok ? '' : 'claim_item_missing_event_id_attempt_id_or_organization_id' } }];"
+      },
+      "id": "5ea51da0-e310-42c8-9e88-a1b3a4d1b351",
+      "name": "Validate Claim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "notes": "Contract 3.16 RetryQueueClaimItem: event_id, attempt_id and organization_id are required to dispatch. Backoff, attempt limits and dead-lettering are decided by REQSORA (claim only returns due events; dispatch returns dead_lettered)."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9ea36ebe-16ea-403b-baa7-8a76f4b62f2a",
+      "name": "Is Claim Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/internal/n8n/retry-queue/{{ encodeURIComponent($json.event_id) }}/dispatch",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { organization_id: $json.organization_id, attempt_id: $json.attempt_id, workflow_name: 'WF-11 Retry and Recovery Automation', execution_id: String($execution.id) } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "1c0b6d52-7a88-4f0b-8c3e-52a7e1d0b9aa",
+      "name": "Dispatch Retry in REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        384
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "event_id",
+              "value": "={{ $('Validate Claim').item.json.event_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "outcome",
+              "value": "={{ $json.error ? 'dispatch_failed' : ($json.dead_lettered === true ? 'dead_lettered' : ($json.status === 'DELIVERED' ? 'delivered' : 'not_delivered')) }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "backend_status",
+              "value": "={{ $json.status || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "handler",
+              "value": "={{ $json.handler || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "next_retry_at",
+              "value": "={{ $json.next_retry_at || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "a5",
+              "name": "error_message",
+              "value": "={{ $json.error_message || ($json.error ? 'dispatch_call_failed' : '') }}",
+              "type": "string"
+            },
+            {
+              "id": "a6",
+              "name": "attempt_id",
+              "value": "={{ $json.attempt_id || $('Validate Claim').item.json.attempt_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "attempt_number",
+              "value": "={{ Number($json.attempt_number) || 0 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "652a4861-5ad7-424d-a80b-3dc06302a540",
+      "name": "Format Dispatch Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        896,
+        0
+      ],
+      "notes": "An event counts as delivered only when REQSORA returns status DELIVERED."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a0",
+              "name": "event_id",
+              "value": "={{ $json.event_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a1",
+              "name": "outcome",
+              "value": "skipped_invalid_claim",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "error_message",
+              "value": "={{ $json.reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "620b4f7f-d79a-4c4d-8137-5bfb55ad9f44",
+      "name": "Format Invalid Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        192
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Retry Input": {
+      "main": [
+        [
+          {
+            "node": "Validate Claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Claim": {
+      "main": [
+        [
+          {
+            "node": "Is Claim Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Claim Valid": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Retry in REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Invalid Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Retry in REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Format Dispatch Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "38ab63cd-19fc-4362-9a8c-f77468172db0",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "YUv12K3zBtoCrI7P",
+  "tags": []
+}

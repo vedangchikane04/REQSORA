@@ -15,6 +15,13 @@ import app.models  # noqa: F401
 def _create_test_engine():
     test_db_url = os.getenv("TEST_DATABASE_URL")
     if test_db_url:
+        from sqlalchemy.engine import make_url
+
+        parsed = make_url(test_db_url)
+        if parsed.database == "deliveryguard_db":
+            raise RuntimeError(
+                "SAFETY ABORT: TEST_DATABASE_URL must never point to deliveryguard_db!"
+            )
         return create_engine(test_db_url, pool_pre_ping=True, future=True)
 
     return create_engine(

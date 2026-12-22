@@ -1,0 +1,356 @@
+{
+  "name": "SUB - Record Result Callback",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "api_base_url"
+            },
+            {
+              "name": "event_id"
+            },
+            {
+              "name": "execution_id"
+            },
+            {
+              "name": "n8n_execution_id"
+            },
+            {
+              "name": "workflow_name"
+            },
+            {
+              "name": "tenant_id"
+            },
+            {
+              "name": "project_id"
+            },
+            {
+              "name": "status"
+            },
+            {
+              "name": "started_at"
+            },
+            {
+              "name": "attempt_count",
+              "type": "number"
+            },
+            {
+              "name": "notification_results",
+              "type": "any"
+            },
+            {
+              "name": "error_details",
+              "type": "any"
+            },
+            {
+              "name": "details",
+              "type": "any"
+            }
+          ]
+        }
+      },
+      "id": "71bce521-a6d2-4308-a2ca-6607fb8a3697",
+      "name": "Callback Input",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const i = $input.first().json;\nconst allowed = ['pending','accepted','processing','completed','partially_completed','failed','retry_scheduled','skipped','dead_letter'];\nconst uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nfunction clean(v) {\n  if (v === undefined || v === null) return '';\n  let s = typeof v === 'string' ? v : JSON.stringify(v);\n  s = s.replace(/https?:\\/\\/[^\\s/@]+:[^\\s/@]+@/gi, 'https://[redacted]@');\n  s = s.replace(/Bearer\\s+[A-Za-z0-9._~+\\/=-]+/gi, 'Bearer [redacted]');\n  s = s.replace(/([?&](?:X-Amz-[A-Za-z0-9-]+|sig|signature|token|access_token|api[_-]?key|code|client_secret)=)[^&#\\s\"']+/gi, '$1[redacted]');\n  s = s.replace(/(authorization|x-reqsora-(?:service-key|secret|signature)|x-deliveryguard-secret|api[_-]?key|token|secret|password)([\"'\\s:=]+)[^\\s\"',}]+/gi, '$1$2[redacted]');\n  s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g, '[email]');\n  s = s.replace(/[A-Za-z0-9_-]{32,}/g, '[redacted]');\n  return s.slice(0, 500);\n}\nconst status = allowed.includes(i.status) ? i.status : 'failed';\nconst ed = i.error_details && typeof i.error_details === 'object' && Object.keys(i.error_details).length > 0\n  ? { code: String(i.error_details.code || 'unknown').slice(0, 64), message: clean(i.error_details.message) || 'workflow_failed' }\n  : null;\nconst closeAction = (status === 'completed' || status === 'partially_completed' || status === 'skipped') ? 'complete' : (status === 'failed' ? 'fail' : 'none');\nconst rawExecId = String(i.execution_id || '').trim();\nconst eventRowId = uuidRe.test(rawExecId) ? rawExecId : '';\nconst payload = {\n  delivery_id: [i.event_id, eventRowId || 'na', status].join(':').slice(0, 160),\n  organization_id: i.tenant_id,\n  project_id: i.project_id || null,\n  automation_event_id: eventRowId || null,\n  callback_type: 'WORKFLOW_RESULT',\n  status: status.toUpperCase(),\n  notes: ed ? ed.message : null,\n  workflow_name: String(i.workflow_name || '').slice(0, 160),\n  execution_id: String(i.n8n_execution_id || $execution.id).slice(0, 160),\n  error_code: ed ? ed.code : null,\n  metadata: { source_event_id: i.event_id, started_at: i.started_at || null, attempt_count: Number(i.attempt_count) || 1, notification_results: i.notification_results || null, details: i.details || null },\n};\nreturn [{ json: { payload: payload, close_action: closeAction, close_status: status === 'skipped' ? 'SKIPPED' : 'COMPLETED', event_row_id: eventRowId, organization_id: i.tenant_id, workflow_name: i.workflow_name, n8n_execution_id: payload.execution_id, error_code: ed ? ed.code : 'unknown', error_message: ed ? ed.message : 'workflow_failed', api_base_url: String(i.api_base_url || '').replace(/\\/+$/, '') } }];"
+      },
+      "id": "086558f0-b044-42ae-abda-d2e877585e1e",
+      "name": "Build Callback Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "notes": "Validates the status against the REQSORA execution status vocabulary and sanitizes error details (redacts bearer tokens, key/secret/password values, truncates). Never forward raw provider errors or document content here."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api_base_url }}/api/webhooks/n8n/callback",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "a65b5057-d026-4c5a-813a-2395d44ec9de",
+      "name": "POST Callback to REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Secret: <N8N_CALLBACK_SECRET>`. Do NOT reuse X-Reqsora-Service-Key here."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "callback_status",
+              "value": "={{ ($json.statusCode >= 200 && $json.statusCode < 300) ? 'delivered' : 'failed' }}",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "callback_http_status",
+              "value": "={{ $json.statusCode || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "c3",
+              "name": "reported_status",
+              "value": "={{ $('Build Callback Payload').item.json.payload.status }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e66bc02a-82c7-4284-99bc-0f8707813771",
+      "name": "Callback Status",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Build Callback Payload').item.json.close_action !== 'none' && $('Build Callback Payload').item.json.event_row_id !== '' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "12e9bb57-93b7-4b5c-be8c-7ee671a1e36d",
+      "name": "Needs Event Closure",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        0
+      ],
+      "notes": "Contract: POST /api/internal/n8n/events/{event_id}/complete or /fail closes the reserved automation event. event_id is the id returned by events/reserve."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Build Callback Payload').item.json.api_base_url }}/api/internal/n8n/events/{{ encodeURIComponent($('Build Callback Payload').item.json.event_row_id) }}/{{ $('Build Callback Payload').item.json.close_action }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpTemplatedCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Build Callback Payload').item.json.close_action === 'complete' ? { organization_id: $('Build Callback Payload').item.json.organization_id, status: $('Build Callback Payload').item.json.close_status, workflow_name: $('Build Callback Payload').item.json.workflow_name, execution_id: $('Build Callback Payload').item.json.n8n_execution_id, notes: $('Build Callback Payload').item.json.payload.notes } : { organization_id: $('Build Callback Payload').item.json.organization_id, error_code: $('Build Callback Payload').item.json.error_code, error_message: $('Build Callback Payload').item.json.error_message, workflow_name: $('Build Callback Payload').item.json.workflow_name, execution_id: $('Build Callback Payload').item.json.n8n_execution_id, retryable: true } }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "90878ce2-f94d-4a3b-95c8-1d8445b2af31",
+      "name": "Close Event in REQSORA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1120,
+        -96
+      ],
+      "onError": "continueRegularOutput",
+      "notes": "CREDENTIAL REQUIRED: Attach HTTP Custom Auth / Header Auth credential sending header `X-Reqsora-Service-Key: <N8N_INBOUND_SERVICE_KEY>`. Do NOT reuse X-Reqsora-Secret here."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "k1",
+              "name": "callback_status",
+              "value": "={{ $('Callback Status').item.json.callback_status }}",
+              "type": "string"
+            },
+            {
+              "id": "k2",
+              "name": "closure_status",
+              "value": "={{ ($json.statusCode >= 200 && $json.statusCode < 300) ? 'closed' : 'close_failed' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8cfd424b-72ad-4226-8bcd-e982ec123336",
+      "name": "Closure Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1344,
+        -96
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "k1",
+              "name": "callback_status",
+              "value": "={{ $json.callback_status }}",
+              "type": "string"
+            },
+            {
+              "id": "k2",
+              "name": "closure_status",
+              "value": "not_applicable",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "efc69700-57e2-4a0d-bb26-b9944182cf92",
+      "name": "Closure Skipped",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        96
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Callback Input": {
+      "main": [
+        [
+          {
+            "node": "Build Callback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Callback Payload": {
+      "main": [
+        [
+          {
+            "node": "POST Callback to REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Callback to REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Callback Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Callback Status": {
+      "main": [
+        [
+          {
+            "node": "Needs Event Closure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Event Closure": {
+      "main": [
+        [
+          {
+            "node": "Close Event in REQSORA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Closure Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Event in REQSORA": {
+      "main": [
+        [
+          {
+            "node": "Closure Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "9UNd7nKRpsYD86ER"
+  },
+  "versionId": "61d814d7-2677-40f9-b256-ac9932cc7e05",
+  "meta": {
+    "instanceId": "da0b064d9e86a96748af4b777681d51f8326a338fc2709b318ebe07367ea4442"
+  },
+  "nodeGroups": [],
+  "id": "AQvRM1G1gSjuS1C7",
+  "tags": []
+}

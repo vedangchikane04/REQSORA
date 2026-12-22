@@ -61,7 +61,7 @@ def test_project_crud_lifecycle_and_dashboard_metrics(client: TestClient) -> Non
     dash_resp = client.get("/api/dashboard/overview", headers=headers)
     assert dash_resp.status_code == 200
     assert dash_resp.json()["metrics"]["total_projects"] == 1
-    assert dash_resp.json()["metrics"]["risk_intelligence_enabled"] is False
+    assert dash_resp.json()["metrics"]["risk_intelligence_enabled"] is True
 
     # Delete
     del_resp = client.delete(f"/api/projects/{project_id}", headers=headers)

@@ -1,135 +1,80 @@
-# DeliveryGuard — Enterprise Project Delivery, Scope & Requirement Intelligence SaaS
+# REQSORA — AI Requirement & Delivery Intelligence Platform
 
-**Phase 1: Core SaaS Foundation**
+> **Requirements aligned with reality.**
 
-DeliveryGuard helps software development organizations continuously compare promised project requirements against real engineering activity to detect scope creep, missing implementation evidence, and delivery risks early.
+REQSORA connects project requirements, formal SOW/BRD/SRS specifications, and engineering activity across GitHub, Jira Cloud, Slack, and Google Drive to detect scope drift, evidence gaps, and delivery risks early.
 
-> **Phase 1 Scope Note:** This release establishes the complete multi-tenant SaaS foundation—authentication, organization RBAC, project management, requirements management, audit logging, PostgreSQL persistence, public marketing website, and enterprise application workspace. External integrations (GitHub, Jira, Slack), AI extraction/matching, and n8n automation workflows are architecturally prepared at the database and modular service layers and scheduled for Phase 2+.
+> **Automation Boundary:** REQSORA implements the complete outbound event/outbox engine, signed webhook dispatcher, retry/dead-letter queue, inbound callback verification, and n8n configuration UI inside code. Actual n8n workflows are intentionally excluded from this repository so they can be authored manually in n8n Cloud and connected via `docs/N8N_SETUP.md`.
+
+---
+
+## Core Capabilities
+
+- **Multi-Tenant Core SaaS:** Registration, Argon2id + JWT authentication, profile & password management, organization onboarding/switching, 5-role RBAC (`OWNER`, `ADMIN`, `PROJECT_MANAGER`, `MEMBER`, `VIEWER`), projects, requirements approval workflows, and immutable PostgreSQL audit logs.
+- **External Integrations (OAuth / App + Signed Webhooks):**
+  - **GitHub App:** RS256 App JWT, installation callback verification, repo mapping, PR/review/commit/branch/CI sync (without cloning), `X-Hub-Signature-256` webhooks.
+  - **Jira Cloud:** OAuth 2.0 (3LO) with Fernet-encrypted token storage/refresh, site/project discovery, JQL incremental sync, signed webhooks.
+  - **Slack:** OAuth v2 workspace connection, channel/thread sync, `X-Slack-Signature` webhook verification (strictly treated as discussion signals, never formal scope approval).
+  - **Google Drive:** OAuth 2.0 folder mapping, automatic export/download into Document Pipeline, `X-Goog-Channel-Token` push notifications.
+- **Document Intelligence Pipeline:** Validated uploads (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`), text extraction with page/section attribution, document classification, versioning, retryable job history, chunking, configurable embeddings (`gemini`, `openai`, `local_hash`), and vector/hybrid semantic search.
+- **AI Intelligence Engine:** Modular provider abstraction (`gemini`, `openai`, `openai_compatible`, `deterministic` fallback), requirement analysis with non-destructive suggestion review, evidence correlation & traceability matrix, scope drift detection with dismissal/confirmation review, and 9-factor weighted risk scoring with trend history.
+- **Change Requests, Approvals, Reports & Notifications:** Impact assessment (manual + advisory AI), human-only approval routing, ReportLab PDF executive report export, in-app notifications with duplicate prevention and preference muting, plus email provider abstraction (`disabled`, `console`, `smtp`).
+- **n8n Automation Infrastructure:** Organization/project webhook mappings, HMAC-signed outbox event dispatch across 12+ event types, idempotency keys, exponential backoff retries, dead-letter tracking, manual retries, and authenticated inbound callbacks.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, shadcn/ui-pattern components, Lucide React, React Router, TanStack Query, React Hook Form, Zod, Recharts, Axios
-- **Backend:** Python 3.13+, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, PostgreSQL (`psycopg` v3), JWT (`PyJWT`), Argon2id (`pwdlib[argon2]`)
+- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS, shadcn/ui-pattern components, Lucide React, React Router, TanStack Query, React Hook Form, Zod, Axios
+- **Backend:** Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, PostgreSQL (`psycopg` v3), `PyJWT[crypto]`, `cryptography` (Fernet), `pwdlib[argon2]`, `pypdf`, `python-docx`, `openpyxl`, `reportlab`
 
 ---
 
-## Project Structure
+## Local Setup (Windows PowerShell — No Docker Required)
 
-```text
-DeliveryGuard/
-├── backend/
-│   ├── alembic/                 # Database migrations
-│   ├── app/
-│   │   ├── api/routes/          # REST API endpoints
-│   │   ├── core/                # Config, security, logging, RBAC permissions
-│   │   ├── middleware/          # Request logging & error handlers
-│   │   ├── models/              # SQLAlchemy 2.0 ORM models (15 tables)
-│   │   ├── repositories/        # Data access layer
-│   │   ├── schemas/             # Pydantic request/response schemas
-│   │   ├── services/            # Business logic & audit services
-│   │   └── main.py              # FastAPI application entrypoint
-│   ├── tests/                   # Pytest backend integration & isolation tests
-│   ├── alembic.ini
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── components/          # Reusable UI primitives, layout, common components
-│   │   ├── context/             # Auth & Theme contexts
-│   │   ├── features/            # Domain feature modules
-│   │   ├── hooks/               # Custom React hooks
-│   │   ├── layouts/             # Public & Authenticated App shells
-│   │   ├── lib/                 # Axios client, utilities
-│   │   ├── pages/               # Public marketing & SaaS application pages
-│   │   ├── routes/              # Router & route guards
-│   │   ├── services/            # Typed API service modules
-│   │   └── types/               # TypeScript interfaces & enums
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── vite.config.ts
-├── docs/                        # Architecture & API notes
-├── .env.example
-├── decisions.md                 # Engineering & architecture decisions log
-└── DEVELOPMENT_STATUS.md        # Live completion & verification checklist
-```
+1. **PostgreSQL database:** Create `reqsora_db` (PostgreSQL 15+). (If upgrading an existing local `deliveryguard_db` database without data loss, see `docs/DATABASE.md`.)
+2. **Environment variables:** Copy `.env.example` to `backend/.env` and set `DATABASE_URL`, `JWT_SECRET_KEY`, `INTEGRATION_ENCRYPTION_KEY`, and any integration/AI credentials you wish to enable.
+3. **Backend install & migrations:**
+   ```powershell
+   cd backend
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   alembic upgrade head
+   uvicorn app.main:app --reload --port 8000
+   ```
+4. **Frontend install & dev server:**
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
 
 ---
 
-## Local Setup Instructions (Windows PowerShell)
+## Verification Commands
 
-### 1. Prerequisites
-- **Node.js** 20+ and **npm** 10+
-- **Python** 3.11+ (tested on Python 3.13)
-- **PostgreSQL** 15+ (local Windows installation or hosted PostgreSQL instance — Docker is NOT required)
-
-### 2. Configure PostgreSQL
-Create a PostgreSQL database (for example, `deliveryguard`) using pgAdmin or `psql`:
-```sql
-CREATE DATABASE deliveryguard;
-```
-(Optional for running tests against PostgreSQL:)
-```sql
-CREATE DATABASE deliveryguard_test;
-```
-
-### 3. Configure Environment Variables
-Copy `.env.example` into `backend/.env` and `frontend/.env`, then set your real PostgreSQL credentials and JWT secret:
 ```powershell
-Copy-Item .env.example backend\.env
-```
-Edit `backend\.env` and update `DATABASE_URL` and `JWT_SECRET_KEY`:
-```env
-DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/deliveryguard
-JWT_SECRET_KEY=replace-with-a-secure-random-string
-```
-Create `frontend\.env` (optional if using defaults):
-```env
-VITE_API_BASE_URL=http://localhost:8000/api
-```
-
-### 4. Backend Setup & Database Migrations
-```powershell
+# Backend (uses isolated in-memory SQLite by default; does not wipe your live Postgres DB)
 cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-alembic upgrade head
-```
+.\.venv\Scripts\pytest.exe -v
 
-### 5. Start the FastAPI Backend
-```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-API docs will be available at `http://localhost:8000/docs` (when `DEBUG=true`).
-
-### 6. Frontend Setup & Start (React / Vite)
-Open a second PowerShell terminal:
-```powershell
+# Frontend
 cd frontend
-npm install
-npm run dev
-```
-The application will run at `http://localhost:5173`.
-
-### 7. Optional Development Seed Data
-To populate a demo organization, projects, and requirements for local exploration (never loaded automatically in production):
-```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-python -m app.utils.seed_dev
+npm test
+npm run build
 ```
 
-### 8. Running Backend Tests
-```powershell
-cd backend
-.\.venv\Scripts\Activate.ps1
-pytest -v
-```
-To run the test suite specifically against PostgreSQL instead of the isolated in-memory test engine:
-```powershell
-$env:TEST_DATABASE_URL="postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/deliveryguard_test"
-pytest -v
-```
+---
+
+## Documentation Index
+
+- [`REQSORA_COMPLETION_CHECKLIST.md`](./REQSORA_COMPLETION_CHECKLIST.md) — Line-by-line audit of code completion vs external config
+- [`DEVELOPMENT_STATUS.md`](./DEVELOPMENT_STATUS.md) — Current implementation & verification log
+- [`decisions.md`](./decisions.md) — Architecture, pgvector trade-offs, encryption & outbox decisions
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — System & module architecture
+- [`docs/DATABASE.md`](./docs/DATABASE.md) — Complete 46-table relational schema & Alembic migrations
+- [`docs/API.md`](./docs/API.md) — Full 128-endpoint REST API & webhook reference
+- [`docs/SECURITY.md`](./docs/SECURITY.md) — Multi-tenancy, RBAC, token encryption, webhook verification
+- [`docs/GITHUB_APP_SETUP.md`](./docs/GITHUB_APP_SETUP.md) | [`docs/JIRA_SETUP.md`](./docs/JIRA_SETUP.md) | [`docs/SLACK_SETUP.md`](./docs/SLACK_SETUP.md) | [`docs/GOOGLE_DRIVE_SETUP.md`](./docs/GOOGLE_DRIVE_SETUP.md)
+- [`docs/AI_PROVIDER_SETUP.md`](./docs/AI_PROVIDER_SETUP.md) | [`docs/N8N_SETUP.md`](./docs/N8N_SETUP.md) | [`docs/DEPLOYMENT_GUIDE.md`](./docs/DEPLOYMENT_GUIDE.md)
